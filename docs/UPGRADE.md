@@ -525,7 +525,12 @@ an editor can notice.
 - Uploaded SVG files are refused when they contain script. Files uploaded earlier are not checked
   again. To look for one: search `ty/img/*.svg` for `<script` and for ` on` followed by a word and
   `=` (for example `onload=`).
-- Panel users other than the administrator can delete only their own comments.
+- Panel users other than the administrator can change or delete only their own comments. When they
+  try to change the comment someone else wrote on a cell, the page answers "The comment was not
+  saved: Access denied". The cell keeps showing the refused text until the page is loaded again,
+  and a refused removal shows no message: the comment is back after a reload. A comment whose
+  stored author name belongs to no current panel user can be changed or deleted only by the
+  administrator. A comment the administrator changes counts as the administrator's from then on.
 - `generatepw.php` no longer works in a browser (404). To add a panel account, set name and
   password in the file, run it from the command line inside `ty/fowlistadministration/`, then add
   the periods of the new account to `user_database_access` (`user_id`, `database_name`).

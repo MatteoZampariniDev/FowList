@@ -113,19 +113,50 @@ switch ($action) {
             exit;
         }
         requireCommentAccess($db, $tableName);
-    $stmt = $db->prepare("INSERT INTO admin_comments (table_name, row_key, column_name, comment, user_id, username) 
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE comment = VALUES(comment), username = VALUES(username), user_id = VALUES(user_id)
-    ");
-        $stmt->bind_param("ssssis", $tableName, $rowKey, $columnName, $comment, $userId, $username);
-        $stmt->execute();
+        // Samma regel som delete_comment: en befintlig kommentar ändras bara av författaren eller admin
+        $isAdmin = in_array($_SESSION['user_id'] ?? null, [5]);
+        $old = null;
+        if (!$isAdmin) {
+            $stmt = $db->prepare("SELECT id, username, comment FROM admin_comments WHERE table_name = ? AND row_key = ? AND column_name = ?");
+            $stmt->bind_param("sss", $tableName, $rowKey, $columnName);
+            $stmt->execute();
+            $old = $stmt->get_result()->fetch_assoc();
+            if ($old && strcasecmp($old['username'] ?? '', $_SESSION['username'] ?? '') !== 0) {
+                jsonError('Access denied');
+            }
+        }
+        if ($old) {
+            // Just den rad som kontrollerades, och bara om författaren fortfarande är densamma
+            $stmt = $db->prepare("UPDATE admin_comments SET comment = ? WHERE id = ? AND username = ?");
+            $stmt->bind_param("sis", $comment, $old['id'], $old['username']);
+        } else {
+            // Bara admin skriver över en befintlig rad. För övriga är det en ren INSERT: träffar den ändå en rad
+            // (ett för långt värde som kortas av, två anrop samtidigt) stoppar den unika nyckeln den.
+            $stmt = $db->prepare("INSERT INTO admin_comments (table_name, row_key, column_name, comment, user_id, username)
+                VALUES (?, ?, ?, ?, ?, ?)"
+                . ($isAdmin ? " ON DUPLICATE KEY UPDATE comment = VALUES(comment), username = VALUES(username), user_id = VALUES(user_id)" : ""));
+            $stmt->bind_param("ssssis", $tableName, $rowKey, $columnName, $comment, $userId, $username);
+        }
+        try {
+            $saved = $stmt->execute();
+        } catch (mysqli_sql_exception $e) {
+            $saved = false;
+        }
+        if (!$saved) {
+            jsonError($stmt->errno === 1062 ? 'Access denied' : 'Database error');
+        }
+        // Ingen rad ändrad fast texten är ny: kommentaren togs bort eller togs över under tiden
+        if ($old && $stmt->affected_rows === 0 && $old['comment'] !== $comment) {
+            jsonError('The comment was changed by someone else. Reload the table.');
+        }
         header('Content-Type: application/json');
-        echo json_encode(['success' => true, 'id' => $db->insert_id]);
+        echo json_encode(['success' => true, 'id' => $old ? (int)$old['id'] : $db->insert_id]);
         exit;
 
     case 'delete_comment':
         $body = json_decode(file_get_contents('php://input'), true);
         $commentId = (int)($body['id'] ?? 0);
+        $author = null;
         if (!in_array($_SESSION['user_id'] ?? null, [5])) {
             $stmt = $db->prepare("SELECT table_name, username FROM admin_comments WHERE id = ?");
             $stmt->bind_param("i", $commentId);
@@ -136,9 +167,16 @@ switch ($action) {
             if (strcasecmp($old['username'] ?? '', $_SESSION['username'] ?? '') !== 0) {
                 jsonError('Access denied');
             }
+            $author = $old['username'] ?? null;
         }
-        $stmt = $db->prepare("DELETE FROM admin_comments WHERE id = ?");
-        $stmt->bind_param("i", $commentId);
+        if ($author !== null) {
+            // Bara om författaren fortfarande är den som kontrollerades (admin kan ha tagit över raden under tiden)
+            $stmt = $db->prepare("DELETE FROM admin_comments WHERE id = ? AND username = ?");
+            $stmt->bind_param("is", $commentId, $author);
+        } else {
+            $stmt = $db->prepare("DELETE FROM admin_comments WHERE id = ?");
+            $stmt->bind_param("i", $commentId);
+        }
         $stmt->execute();
         echo json_encode(['success' => $stmt->affected_rows > 0]);
         exit;
