@@ -4,7 +4,7 @@ $pageISShowLists = ((is_numeric(strpos($_SERVER['PHP_SELF'],"showLists")))? "sho
 $pageIsDisplayList = ((is_numeric(strpos($_SERVER['PHP_SELF'],"listPrintGet")))? "listPrintGet": false);
 $currentUrl = htmlspecialchars($_SERVER['REQUEST_URI'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $menuQuery = htmlspecialchars($linkQuery ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$menuListName = ($query["loadedListName"] ?? false) ? "&amp;loadedListName=" . urlencode((string)$query["loadedListName"]) : "";
+$menuListName = (!$pageIsDisplayList && ($query["loadedListName"] ?? false)) ? "&amp;loadedListName=" . urlencode((string)$query["loadedListName"]) : "";
 $menuCost = htmlspecialchars($costArrayStrig ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
 <header id="main-header">
@@ -336,13 +336,12 @@ function closeSaveLoad() {
   overlay.classList.add("hidden");
 };
 const filterInput = document.getElementById('listFilterInput');
-const listItems = document.querySelectorAll('.list-item');
 
 if (filterInput) {
 filterInput.addEventListener('input', () => {
   const filter = filterInput.value.toLowerCase();
 
-  listItems.forEach(item => {
+  document.querySelectorAll('.list-item').forEach(item => {
     const text = item.querySelector('.list-text').textContent.toLowerCase();
     const nation = item.dataset.nation.toLowerCase();
     const period = item.dataset.period.toLowerCase();
@@ -384,6 +383,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const formData = new FormData();
       formData.append('save_settings', '1');
       formData.append('dpPresets', dpPresets);
+      formData.append('csrf', settingsForm.querySelector('[name=csrf]').value);
       
       console.log('Submitting settings:', { dpPresets });
       

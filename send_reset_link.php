@@ -7,12 +7,14 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     $email = $_POST['email'];
 
     // Check if the email exists in the database
-    $stmt = $pdo->prepare("SELECT * FROM users WHERE email = :email");
+    $stmt = $pdo->prepare("SELECT * FROM users WHERE email = :email AND id > 0 ORDER BY id LIMIT 1");
     $stmt->bindParam(':email', $email);
     $stmt->execute();
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($user) {
+        // Mail the stored address: the typed one may only match it by collation
+        $email = $user["email"];
         $username = $user["username"];
         // At most one mail per address every 5 minutes; a token starts with its creation time in hex
         $pending_stmt = $pdo->prepare("SELECT token FROM password_reset WHERE email = :email");
@@ -39,7 +41,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $insert_stmt->execute();
 
         // Construct the password reset link with the token
-        $reset_link = "http://fowlist.com/reset_password.php?token=$token";
+        $reset_link = "https://fowlist.com/reset_password.php?token=$token";
 
         // Send an email with the password reset link to the user
         $to = $email;

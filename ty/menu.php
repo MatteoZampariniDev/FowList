@@ -4,7 +4,7 @@ $pageISShowLists = ((is_numeric(strpos($_SERVER['PHP_SELF'],"showLists")))? "sho
 $pageIsDisplayList = ((is_numeric(strpos($_SERVER['PHP_SELF'],"listPrintGet")))? "listPrintGet": false);
 $currentUrl = htmlspecialchars($_SERVER['REQUEST_URI'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $menuQuery = htmlspecialchars($linkQuery ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$menuListName = ($query["loadedListName"] ?? false) ? "&amp;loadedListName=" . urlencode((string)$query["loadedListName"]) : "";
+$menuListName = (!$pageIsDisplayList && ($query["loadedListName"] ?? false)) ? "&amp;loadedListName=" . urlencode((string)$query["loadedListName"]) : "";
 $menuCost = htmlspecialchars($costArrayStrig ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
 <header id="main-header">
@@ -57,7 +57,6 @@ $menuCost = htmlspecialchars($costArrayStrig ?? '', ENT_QUOTES | ENT_SUBSTITUTE,
   <?php if (($userID ?? "") != "" && $pageIsIndex): ?>
   <!-- Trigger -->
   <button type="submit"  onclick="openSaveLoad()" class="btn" >Save / Load</button>
-  <button type="submit"  onclick="openSettings()" class="btn" >Settings</button>
 
 <?php endif ?>
 
@@ -299,13 +298,12 @@ function closeSaveLoad() {
   overlay.classList.add("hidden");
 };
 const filterInput = document.getElementById('listFilterInput');
-const listItems = document.querySelectorAll('.list-item');
 
 if (filterInput) {
   filterInput.addEventListener('input', () => {
     const filter = filterInput.value.toLowerCase();
 
-    listItems.forEach(item => {
+    document.querySelectorAll('.list-item').forEach(item => {
       const text = item.querySelector('.list-text').textContent.toLowerCase();
       const nation = item.dataset.nation.toLowerCase();
       const period = item.dataset.period.toLowerCase();
@@ -321,4 +319,30 @@ if (filterInput) {
   });
 }
 
+<?php if ($pageIsIndex) : ?>
+// The list changes without a page load, so ask the server for the current link
+document.querySelectorAll('a[listPrint], a[listPrintBf]').forEach(link => {
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    const form = document.getElementById('form');
+    const emptyFields = cleanEmptyFieldsBeforeSubmission(form);
+    const params = new URLSearchParams(new FormData(form));
+    emptyFields.forEach(field => { field.disabled = false; });
+
+    fetch(`getNewLink.php?${params}`)
+    .then(response => response.json())
+    .then(data => {
+      const target = new URL(link.hasAttribute('listPrintBf') ? data.url.replace('listPrintGet.php', 'listPrintGetBFStyle.php') : data.url, window.location.href);
+      // the form does not hold the list name
+      const listName = new URLSearchParams(link.search).get('loadedListName');
+      if (listName) target.searchParams.set('loadedListName', listName);
+      window.location.href = target.href;
+    })
+    .catch(error => {
+      console.error('Error:', error);
+      window.location.href = link.href;
+    });
+  });
+});
+<?php endif ?>
 </script>
