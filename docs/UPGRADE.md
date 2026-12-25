@@ -549,7 +549,8 @@ Copy the backed-up files over the web root again, with these exceptions. Do **no
 - the files deleted in section 4, step 5, and `ty/fowlistadministration/generatepw.php`;
 - `ty/.htaccess` and the folder `ty/sessions_tmp/` (keep the new `.htaccess` files; the backup
   may also hold old session files);
-- the `.htaccess` in the web root, if you added the log rule to it (section 4, step 6).
+- the `.htaccess` in the web root, if you added the log rule to it (section 4, step 6);
+- any folder or old copy you moved out of the web root (see the notes at the top of this guide).
 
 The old version does not need the deleted files, and restoring anything in this list opens the
 holes of section 2 again.
