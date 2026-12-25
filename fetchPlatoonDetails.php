@@ -48,7 +48,9 @@ if ($codes) {
     include_once "sqlServerinfo.php";
     include "functions.php";
 
-$placeholders = "'" . implode("','", $codes) . "'";
+$esc = fn($v) => $conn->real_escape_string((string)$v);
+$codes = (array)$codes;
+$placeholders = "'" . implode("','", array_map($esc, $codes)) . "'";
 
 try {
 
@@ -85,7 +87,7 @@ try {
         }
     }
 
-    $placeholders = "'" . implode("','", $codes) . "'";
+    $placeholders = "'" . implode("','", array_map($esc, $codes)) . "'";
 
     // Query for the platoonsStats table
     $query1 = " SELECT * 
@@ -96,7 +98,7 @@ try {
 
 
 
-    $teamsString = "'" . implode("','", $teams) . "'";
+    $teamsString = "'" . implode("','", array_map($esc, $teams)) . "'";
         // Query for the platoonconfig table
     $query3 = "SELECT * 
     FROM weaponsLink 
@@ -131,9 +133,10 @@ try {
 
 } catch (Exception $e) {
     // Handle exceptions and errors
+    error_log($e->getMessage());
     echo json_encode([
         'success' => false,
-        'error' => $e->getMessage()
+        'error' => 'Database error'
     ]);
 }
         

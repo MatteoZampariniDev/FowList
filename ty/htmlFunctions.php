@@ -89,6 +89,7 @@ function boxOptionPrintHTML($platoonInBox,$boxPositionID) {
     if (!empty($platoonInBox["Options"])): ?>
         <div class="optionBox">
         <?php foreach ($platoonInBox["Options"] as $optionNr => $options):
+            if (empty($options["dDAlternatives"])) { continue; }
             if (count($options["dDAlternatives"])>1) { ?>
                 <?=$options["description"]?>
                 <br>

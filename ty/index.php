@@ -17,16 +17,15 @@ include "htmlFunctions.php";
 
     <meta http-equiv="Content-Type" content="text/html" charset="utf-8" />
     <script src="jquery-3.7.0.min.js"></script>
-    <script src="masonry.pkgd.min.js"></script>
     <script src="index.js?v=<?=$cssVersion?>"></script>
     <link rel='stylesheet' href="css/menu.css?v=<?=$cssVersion?>">
     <link rel='stylesheet' href='css/nations.css?v=<?=$cssVersion?>'>
     <link rel='stylesheet' href='css/index.css?v=<?=$cssVersion?>'>
     <link rel='stylesheet' href='css/cardNotes.css?v=<?=$cssVersion?>'>
     <title>TY List<?=((isset($bookTitle))?" - ". $bookTitle:"") . ((isset($formationTitle[1]))?" - " . $formationTitle[1]:"") . ((isset($formationTitle[2]))?" - " . $formationTitle[2]:"")?></title>
-    <link rel="icon" type="image/x-icon" href="img/<?=((isset($query["ntn"]))?$query["ntn"]:"Card")?>.svg">
+    <link rel="icon" type="image/x-icon" href="img/<?=htmlspecialchars((string)($query["ntn"]??"Card"), ENT_QUOTES)?>.svg">
     <script>
-        const linkQuery = <?= json_encode($linkQuery); ?>;
+        const linkQuery = <?= json_encode($linkQuery, JSON_HEX_TAG); ?>;
     </script>
 </head>
 <body>
@@ -53,7 +52,7 @@ $pdo = null;?>
 // -----------------------------------------------------
     ?>
     <div class="header">
-        <div  class="header collapsible <?=($query["ntn"]??"")?>">
+        <div  class="header collapsible <?=htmlspecialchars((string)($query["ntn"]??""), ENT_QUOTES)?>">
         <?php if (!empty($query["Book"])) :?> 
             <div class="formHeader">
                 <b><?=$bookTitle?></b>
@@ -146,7 +145,7 @@ if (!(isset($Formation_DB)&&(count($Formation_DB) > 0)&&(!($BBSupport_DB instanc
         <?php elseif (!empty($query['pd'])): ?>
     <div class="header collapsible">
         <div class="formHeader">
-            No nation selected <?php echo $query['pd']?>
+            No nation selected <?=htmlspecialchars((string)$query['pd'], ENT_QUOTES)?>
         </div>
     </div>
     <div class='Formation'>
@@ -502,7 +501,7 @@ foreach ($supportBoxesPlatoonsData as $formationNr => $formation) {
             <div id='<?=$boxPositionID?>box' class='box'><b><?=implode(", ",array_unique(explode("|",$boxRow["thisBoxType"])))?></b>
             <?php foreach ($boxRow??[] as $key => $platoonInBox) {
                 if (isset($platoonInBox["title"])) { ?>
-                <div class="platoon <?=$platoonInBox["nation"]?>">
+                <div class="platoon <?=$platoonInBox["nation"]??$platoonInBox["Nation"]??$platoonInBox["platoonNation"]??""?>">
                     <?php if ($first&&isset($boxRow["codes"])) :?>
                         <button type="button" class="info-btn" data-codes="<?=htmlspecialchars(json_encode($boxRow["codes"]??""))?>">i</button>
                         <?php $first = false; ?>
