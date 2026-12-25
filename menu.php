@@ -2,13 +2,16 @@
 $pageIsIndex = ((is_numeric(strpos($_SERVER['PHP_SELF'],"index")))? "index": false);
 $pageISShowLists = ((is_numeric(strpos($_SERVER['PHP_SELF'],"showLists")))? "showLists": false);
 $pageIsDisplayList = ((is_numeric(strpos($_SERVER['PHP_SELF'],"listPrintGet")))? "listPrintGet": false);
-$currentUrl = $_SERVER['REQUEST_URI'];
+$currentUrl = htmlspecialchars($_SERVER['REQUEST_URI'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$menuQuery = htmlspecialchars($linkQuery ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$menuListName = ($query["loadedListName"] ?? false) ? "&amp;loadedListName=" . urlencode((string)$query["loadedListName"]) : "";
+$menuCost = htmlspecialchars($costArrayStrig ?? '', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 ?>
 <header id="main-header">
 
         <div class="logo">
           <span id="openMenuButtonSpan" class="hamburger" onclick="openNav()">☰</span>
-          <a href="index.php?<?=$linkQuery?><?=($query["loadedListName"]??false)?"&loadedListName={$query["loadedListName"]}":""?>"> <img src="img/Card.svg" alt=""> <span id="fowListLogo">FOWList</span></a>
+          <a href="index.php?<?=$menuQuery?><?=$menuListName?>"> <img src="img/Card.svg" alt=""> <span id="fowListLogo">FOWList</span></a>
         </div>
         <nav>
         <?php if (!$pageISShowLists) : ?>
@@ -16,12 +19,12 @@ $currentUrl = $_SERVER['REQUEST_URI'];
         <?php endif ?>
         <?php if (!$pageIsIndex) :
           if ($pageISShowLists) : ?>
-            <a href="index.php?<?=$linkQuery?>">Edit latest List</a>
+            <a href="index.php?<?=$menuQuery?>">Edit latest List</a>
           <?php else : ?>
-            <a href="index.php?<?=$linkQuery?>">Edit List</a>
+            <a href="index.php?<?=$menuQuery?>">Edit List</a>
             <?php if ($pageIsDisplayList) :?>
-              <a listPrint href="listPrintGet.php?<?=$linkQuery?><?=($query["loadedListName"]??false)?"&loadedListName={$query["loadedListName"]}":""?><?=$costArrayStrig?>"><img class='buttonImage' src='img/viewList.svg' alt='View List' title='View List'> View List</a>
-              <a listPrintBf href="listPrintGetBFStyle.php?<?=$linkQuery?><?=($query["loadedListName"]??false)?"&loadedListName={$query["loadedListName"]}":""?><?=$costArrayStrig?>"><img class='buttonImage' src='img/viewListBF.svg' alt='View List Bf style' title='View List Bf style'> View List BF style</a>
+              <a listPrint href="listPrintGet.php?<?=$menuQuery?><?=$menuListName?><?=$menuCost?>"><img class='buttonImage' src='img/viewList.svg' alt='View List' title='View List'> View List</a>
+              <a listPrintBf href="listPrintGetBFStyle.php?<?=$menuQuery?><?=$menuListName?><?=$menuCost?>"><img class='buttonImage' src='img/viewListBF.svg' alt='View List Bf style' title='View List Bf style'> View List BF style</a>
             <?php endif ?>
           <?php endif ?>
         <?php else :?>
@@ -76,20 +79,20 @@ $currentUrl = $_SERVER['REQUEST_URI'];
     <?php if (!$pageIsIndex) :
         if ($pageISShowLists) : ?>
         <div class="input-group">
-          <a href="index.php?<?=$linkQuery?>">Edit latest List</a>
+          <a href="index.php?<?=$menuQuery?>">Edit latest List</a>
         </div>
           
         <?php else : ?>
           <div class="input-group">
-            <a href="index.php?<?=$linkQuery?>">Edit List</a>
+            <a href="index.php?<?=$menuQuery?>">Edit List</a>
           </div>
           
           <?php if ($pageIsDisplayList) :?>
             <div class="input-group">
-              <a listPrint href="listPrintGet.php?<?=$linkQuery?><?=($query["loadedListName"]??false)?"&loadedListName={$query["loadedListName"]}":""?><?=$costArrayStrig?>">View List</a>
+              <a listPrint href="listPrintGet.php?<?=$menuQuery?><?=$menuListName?><?=$menuCost?>">View List</a>
             </div>
             <div class="input-group">
-              <a listPrintBf href="listPrintGetBFStyle.php?<?=$linkQuery?><?=($query["loadedListName"]??false)?"&loadedListName={$query["loadedListName"]}":""?><?=$costArrayStrig?>">View List BF style</a>
+              <a listPrintBf href="listPrintGetBFStyle.php?<?=$menuQuery?><?=$menuListName?><?=$menuCost?>">View List BF style</a>
             </div>
             
             
@@ -121,7 +124,7 @@ $currentUrl = $_SERVER['REQUEST_URI'];
         
       <?php
       if (isset($_SESSION['success'])) {
-        echo "<div class='input-group'>" . $_SESSION['success'] . "</div> ";
+        echo "<div class='input-group'>" . htmlspecialchars($_SESSION['success'], ENT_QUOTES, 'UTF-8') . "</div> ";
       }
       
     } else {
@@ -137,7 +140,7 @@ $currentUrl = $_SERVER['REQUEST_URI'];
 
       <?php
       if (isset($_SESSION['success'])) {
-        echo "<div class='input-group'>" . $_SESSION['success'] . "</div> ";
+        echo "<div class='input-group'>" . htmlspecialchars($_SESSION['success'], ENT_QUOTES, 'UTF-8') . "</div> ";
       }
     }
     ?>

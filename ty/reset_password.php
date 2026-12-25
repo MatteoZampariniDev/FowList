@@ -18,7 +18,8 @@ $stmt->bindParam(':token', $token);
 $stmt->execute();
 $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-if (!$user) {
+// The first 8 hex digits of a token are its creation time; it is valid for one hour
+if (!$user || abs(time() - hexdec(substr($user['token'], 0, 8))) > 3600) {
     // Invalid or expired token, handle accordingly
     echo "Invalid or expired token.";
     exit;
@@ -41,9 +42,14 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $update_stmt->bindParam(':email', $user['email']);
         $update_stmt->execute();
 
-        // Delete the token from the database to prevent reuse
-        $delete_stmt = $pdo->prepare("DELETE FROM password_reset WHERE token = :token");
-        $delete_stmt->bindParam(':token', $token);
+        // Log out every remembered device
+        $revoke_stmt = $pdo->prepare("DELETE FROM remember_tokens WHERE user_id IN (SELECT id FROM users WHERE email = :email)");
+        $revoke_stmt->bindParam(':email', $user['email']);
+        $revoke_stmt->execute();
+
+        // Delete all tokens of this address from the database to prevent reuse
+        $delete_stmt = $pdo->prepare("DELETE FROM password_reset WHERE email = :email");
+        $delete_stmt->bindParam(':email', $user['email']);
         $delete_stmt->execute();
 
         // Redirect user to login page or any other page
@@ -60,7 +66,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 </head>
 <body>
     <h2>Reset Password</h2>
-    <form method="post" action="<?php echo htmlspecialchars($_SERVER["PHP_SELF"]) ?>">
+    <form method="post" action="<?php echo htmlspecialchars($_SERVER["PHP_SELF"] . "?token=" . urlencode($token)) ?>">
         <div>
             <label for="password">New Password:</label>
             <input type="password" id="password" name="password" required>

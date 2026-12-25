@@ -21,6 +21,11 @@ function is_valid_positive_user_id($value) {
     return is_numeric($value) && (int)$value > 0;
 }
 
+// shortcut: relies on the Sec-Fetch-Site request header, which current browsers send; upgrade to a per-form CSRF token if older browsers must be covered.
+if (($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site') {
+    unset($_POST['save_url'], $_POST['updateSelected'], $_POST['loadSelected'], $_POST['login_user'], $_POST['logout_user']);
+}
+
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(32));
 }
@@ -102,7 +107,8 @@ if (isset($_POST['save_settings'])) {
             echo json_encode(['success' => false, 'error' => 'Database update failed']);
         }
     } catch (Exception $e) {
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+        error_log("Saving settings failed: " . $e->getMessage());
+        echo json_encode(['success' => false, 'error' => 'An error occurred, please try again.']);
     }
     exit;
 }
@@ -184,13 +190,18 @@ if (isset($_POST['login_user'])) {
                     // header('location: index.php');
                     // exit;
                 } else {
+                    sleep(1);
+                    error_log('Failed login for ' . json_encode($usernameLogin) . ' from ' . $_SERVER['REMOTE_ADDR']);
                     $errors[] = "Invalid username or password.";
                 }
             } else {
+                sleep(1);
+                error_log('Failed login for ' . json_encode($usernameLogin) . ' from ' . $_SERVER['REMOTE_ADDR']);
                 $errors[] = "Invalid username or password.";
             }
         } catch (Exception $e) {
-            $errors[] = "An error occurred during login: " . $e->getMessage();
+            error_log("Login error: " . $e->getMessage());
+            $errors[] = "An error occurred, please try again.";
         }
     }
 }
@@ -223,6 +234,8 @@ if (isset($_POST['logout_user'])) {
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
+        // Also clear the host-only cookie that register.php used to set
+        setcookie('remember_token', '', ['expires' => time() - 3600, 'path' => '/']);
     }
 }
 
@@ -260,10 +273,11 @@ $username = $_SESSION['username'] ?? "";
 $saved_url = $_POST['updated_url'] ?? "";
 $listName =  $_POST['listName']??"";
 
-if (isset($userID)) {
+$usersListsList = [];
+if ($userID !== "") {
  
 
-    if (isset($_POST['save_url'])) {
+    if ($userID !== "" && isset($_POST['save_url'])) {
         echo "saving";
         $saved_url = "index.php?{$linkQuery}&loadedListName=" . ($query["loadedListName"]??"") .$costArrayStrig;
 
@@ -289,7 +303,7 @@ if ($customEvent !== "") {
         $_SESSION['loadedListNumber'] =$newId;
       }
 
-      if (isset($_POST['updateSelected'])&&isset($_POST["listNameList"])) {
+      if ($userID !== "" && isset($_POST['updateSelected'])&&isset($_POST["listNameList"])) {
         $saved_url = "index.php?{$linkQuery}&loadedListName=" . ($query["loadedListName"]??"") .$costArrayStrig;
         $saved_url_to_list = "listPrintGet.php?{$linkQuery}&loadedListName=" . ($query["loadedListName"]??"") .$costArrayStrig;
         $associatedEvent = "";
@@ -302,8 +316,8 @@ if ($customEvent !== "") {
           }
         }
         $saveCost = array_sum($formationCost)+$listCardCost;
-        $query1 = $pdo->prepare("UPDATE saved_lists SET url = ?, saveDate = ?, urlToList =?, cost=?, tournament=? WHERE id =?");
-        $query1->execute([$saved_url, date("Y-m-d",time()),$saved_url_to_list, $saveCost, $associatedEvent, $_POST["listNameList"]]);
+        $query1 = $pdo->prepare("UPDATE saved_lists SET url = ?, saveDate = ?, urlToList =?, cost=?, tournament=? WHERE id =? AND user_id =?");
+        $query1->execute([$saved_url, date("Y-m-d",time()),$saved_url_to_list, $saveCost, $associatedEvent, $_POST["listNameList"], $userID]);
         //$query1 = "UPDATE saved_lists SET url = '{$saved_url}' WHERE id ='{$_POST["listNameList"]}' ";
         //mysqli_query($conn, $query1);
         

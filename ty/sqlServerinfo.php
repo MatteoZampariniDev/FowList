@@ -53,8 +53,9 @@ if (!isset($pdo)) {
         ];
         $pdo = new PDO("mysql:host=$servernameUserDB;dbname=$userDB;charset=utf8mb4", $phpUsernameUserDB, $phpPasswordUserDB, $options);
     } catch(PDOException $e) {
-        $pdo = null;
-        echo "<!--". "User DB Connection failed: " . $e->getMessage() . "-->";
+        error_log("User DB Connection failed: " . $e->getMessage());
+        http_response_code(503);
+        die("Database temporarily unavailable.");
     }
 }
 
@@ -87,15 +88,18 @@ unset($query1);
 unset($parts1);
 
 if (!isset($conn)) {
-    $conn = new mysqli($servername1, $phpUsername1, $phpPassword1, $dbname1);
+    try {
+        // @: the warning would print the database user and host where display_errors is on
+        $conn = @new mysqli($servername1, $phpUsername1, $phpPassword1, $dbname1);
+        $connError = $conn->connect_error;
+    } catch (mysqli_sql_exception $e) {
+        $connError = $e->getMessage();
+    }
+    if ($connError) {
+        error_log("List Data Connection failed: " . $connError);
+        http_response_code(503);
+        die("Database temporarily unavailable.");
+    }
     $conn->set_charset("utf8mb4");
-    $conn->options(MYSQLI_OPT_CONNECT_TIMEOUT, 30);
-}
-
-// Check connection
-if ($conn->connect_error) {
-    $conn->close();
-    $pdo = null;
-    die("List Data Connection failed: " . $conn->connect_error);
 }
 

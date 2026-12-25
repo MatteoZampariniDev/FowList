@@ -14,8 +14,23 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 
     if ($user) {
         $username = $user["username"];
+        // At most one mail per address every 5 minutes; a token starts with its creation time in hex
+        $pending_stmt = $pdo->prepare("SELECT token FROM password_reset WHERE email = :email");
+        $pending_stmt->bindParam(':email', $email);
+        $pending_stmt->execute();
+        foreach ($pending_stmt->fetchAll(PDO::FETCH_COLUMN) as $pending_token) {
+            $age = time() - hexdec(substr($pending_token, 0, 8));
+            if ($age >= 0 && $age < 300) {
+                header("Location: reset_link_sent.php");
+                exit;
+            }
+        }
+        $delete_stmt = $pdo->prepare("DELETE FROM password_reset WHERE email = :email");
+        $delete_stmt->bindParam(':email', $email);
+        $delete_stmt->execute();
+
         // Generate a random token for password reset
-        $token = bin2hex(random_bytes(32));
+        $token = sprintf('%08x', time()) . bin2hex(random_bytes(28));
 
         // Store the token in the database along with the user's email
         $insert_stmt = $pdo->prepare("INSERT INTO password_reset (email, token) VALUES (:email, :token)");
@@ -32,14 +47,11 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
         $message = "Your Username is {$username}. Click the link below to reset your password:\n$reset_link";
         $headers = "From: feedback@fowlist.com";
         mail($to, $subject, $message, $headers);
-
-        // Redirect the user to a confirmation page or display a success message
-        header("Location: reset_link_sent.php");
-        exit;
-    } else {
-        // If the email doesn't exist in the database, inform the user
-        $error = "Email not found. Please enter a valid email address.";
     }
+
+    // Same answer whether or not the address is registered
+    header("Location: reset_link_sent.php");
+    exit;
 }
 ?>
 
@@ -56,7 +68,6 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
             <input type="email" id="email" name="email" required>
         </div>
         <button type="submit">Reset Password</button>
-        <?php if (isset($error)) echo "<p>$error</p>"; ?>
     </form>
 </body>
 </html>

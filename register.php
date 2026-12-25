@@ -46,7 +46,7 @@ curl_close($ch);
 
 $ts_result = json_decode($response, true);
 
-if (!$ts_result['success']) {
+if (empty($ts_result['success'])) {
     $errors[] = "Failed human verification. Try again.";
 }
   $username = trim($_POST['username']);
@@ -99,16 +99,21 @@ if (!$ts_result['success']) {
           $stmtToken = $pdo->prepare("INSERT INTO remember_tokens (user_id, token, expires_at) VALUES (?, ?, ?)");
           $stmtToken->execute([$userId, $token, $expiresAt]);
 
-          // Set the token as a secure cookie
+          // Set the token as a secure cookie, with the same scope as in login.php
+          $host = $_SERVER['HTTP_HOST'] ?? '';
+          $isLocal = $host === '127.0.0.1' || $host === '::1' || stripos($host, 'localhost') !== false;
           setcookie('remember_token', $token, [
               'expires' => strtotime($expiresAt),
               'path' => '/',
-              'secure' => isset($_SERVER['HTTPS']), // Secure only if HTTPS
+              'domain' => $isLocal ? '' : '.fowlist.com',
+              'secure' => !$isLocal,
               'httponly' => true,
-              'samesite' => 'Strict',
+              'samesite' => 'Lax',
           ]);
 
           // Set session variables
+          session_regenerate_id(true);
+          $_SESSION['csrf'] = bin2hex(random_bytes(32));
           $_SESSION['user_id'] = $userId;
           $_SESSION['username'] = $username;
           $_SESSION['success'] = "You are now registered and logged in.";
@@ -118,7 +123,8 @@ if (!$ts_result['success']) {
           exit;
 
       } catch (Exception $e) {
-          $errors[] = "An error occurred during registration: " . $e->getMessage();
+          error_log("Registration error: " . $e->getMessage());
+          $errors[] = "An error occurred, please try again.";
       }
   }
 
