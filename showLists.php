@@ -69,7 +69,7 @@ if (is_valid_positive_user_id($_SESSION['user_id'] ?? '') && !empty($_SESSION['u
         "SELECT * 
         FROM saved_lists 
         WHERE user_id=?
-        AND (url NOT LIKE '%pd=TY%' AND url NOT LIKE '%pd=CpC%')
+        AND (url NOT LIKE '%pd=TY%' AND url NOT LIKE '%pd=AT%' AND url NOT LIKE '%pd=CpC%')
         ORDER by saveDate DESC, name");
     $results->execute([$userID]);
 

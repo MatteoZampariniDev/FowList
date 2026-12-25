@@ -22,7 +22,7 @@ $page = isset($_GET['page']) && is_numeric($_GET['page']) ? min(100000, max(1, i
 $offset = ($page - 1) * $limit;
 
 // 3. Count total rows
-$totalResult = $conn->query("SELECT COUNT(DISTINCT team) as total FROM team_platoon_formation_stats")->fetch_assoc();
+$totalResult = $conn->query("SELECT COUNT(*) as total FROM (SELECT DISTINCT team, team_image FROM team_platoon_formation_stats WHERE formation_info IS NOT NULL AND formation_info <> '') t")->fetch_assoc();
 $totalRows = $totalResult['total'];
 $totalPages = ceil($totalRows / $limit);
 

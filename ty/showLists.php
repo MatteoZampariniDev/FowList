@@ -69,7 +69,7 @@ if (isset($_SESSION['username'])) {
         "SELECT * 
         FROM saved_lists 
         WHERE user_id=?
-        AND (url LIKE '%pd=TY%' OR url LIKE '%pd=CpC%')
+        AND (url LIKE '%pd=TY%' OR url LIKE '%pd=AT%' OR url LIKE '%pd=CpC%')
         ORDER by REPLACE(url, '%20', ' '), name");
     $results->execute([$userID]);
 

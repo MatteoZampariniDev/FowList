@@ -24,7 +24,7 @@ function saveRow(row) {
     .then(data => {
         if (data.success) {
 
-            row.querySelector(".save-btn").style.display = "none"; // Hide the save button after saving
+            row.querySelectorAll(".save-btn").forEach(button => button.style.display = "none"); // Hide the save buttons after saving
             if (row) {
                 row.classList.add("row-updated");
                 setTimeout(() => {
@@ -84,11 +84,15 @@ document.addEventListener("DOMContentLoaded", function () {
     const editSelectedButton = document.getElementById("editSelectedButton");
     const editSelectedForm = document.getElementById("editSelectedForm");
     const selectAllCheckbox = document.getElementById("selectAll");
-    const rowCheckboxes = document.querySelectorAll(".row-checkbox");
     const deleteForm = document.getElementById("deleteForm");
     const duplicateSelectedButton = document.getElementById("duplicateSelectedButton");
 
     const tableBody = document.querySelector("#listTable tbody");
+    const entryIdInput = document.getElementById("entryId");
+
+    // Live query, one entry per row: each row holds two checkboxes (mobile and desktop)
+    const getSelectedRows = () => Array.from(tableBody.querySelectorAll("tr"))
+        .filter(row => row.querySelector(".row-checkbox:checked"));
 
 
     function initializeSorters() {
@@ -128,7 +132,7 @@ document.addEventListener("DOMContentLoaded", function () {
                             .join(" "); // Combine text into a single string
             
                         // Perform the sort
-                        return isAscending ? textA.localeCompare(textB) : textB.localeCompare(textA);
+                        return isAscending ? textA.localeCompare(textB, undefined, {numeric: true}) : textB.localeCompare(textA, undefined, {numeric: true});
                     });
                     rows.forEach(row => tbody.appendChild(row));
     
@@ -141,15 +145,16 @@ document.addEventListener("DOMContentLoaded", function () {
     function initializeFilters() {
         const listTable = document.getElementById("listTable");
         const headers = listTable.querySelectorAll("thead th");
-    
-        // Clear existing filter inputs to avoid duplicates
-        const filterInputs = listTable.querySelectorAll("select.filter-input");
-        filterInputs.forEach(input => input.innerHTML = '<option value="all">All</option>');
+        let selectionLost = false;
     
         headers.forEach((header, columnIndex) => {
             
                 const filterInput = header.querySelector("select.filter-input");
                 if (!filterInput) return;
+
+                // Refill the options but keep the current choice
+                const selected = filterInput.value;
+                filterInput.innerHTML = '<option value="all">All</option>';
     
                 const uniqueValues = new Set();
                 listTable.querySelectorAll("tbody tr").forEach(row => {
@@ -173,58 +178,64 @@ document.addEventListener("DOMContentLoaded", function () {
                     filterInput.appendChild(option);
                 });
 
-    
-                // Reapply filtering on dropdown change
-                filterInput.addEventListener("change", () => {
-                    withObserverDisabled(() => {
-                    const filterValue = filterInput.value;
-                    const rows = listTable.querySelectorAll("tbody tr");
-                    rows.forEach(row => {
-                        const cell = row.children[columnIndex];
-                        if (cell) {
-                            let cellText = Array.from(cell.childNodes)
-                                .filter(node => !(node.classList && node.classList.contains("MSI"))) // Exclude MSI elements
-                                .map(node => node.textContent.trim())
-                                .join(" ").toLowerCase().replace(/\s+/g, "-");
-                            row.style.display = (filterValue === "all" || cellText.includes(filterValue)) ? "" : "none";
-                        }
-                    });
-                    console.log("filters reinitiated");
-                });
+                filterInput.value = selected;
+                if (filterInput.selectedIndex < 0) { // no row has that value any more
+                    filterInput.value = "all";
+                    selectionLost = true;
+                }
+        });
+        if (selectionLost) applyFilters();
+    }
+
+    // Show the rows that match every column filter and the search text
+    function applyFilters() {
+        const listTable = document.getElementById("listTable");
+        const headers = Array.from(listTable.querySelectorAll("thead th"));
+        const searchValue = document.getElementById("filterInput").value.toLowerCase();
+        listTable.querySelectorAll("tbody tr").forEach(row => {
+            const matchesColumns = headers.every((header, columnIndex) => {
+                const filterInput = header.querySelector("select.filter-input");
+                const cell = row.children[columnIndex];
+                if (!filterInput || filterInput.value === "all" || !cell) return true;
+                const cellText = Array.from(cell.childNodes)
+                    .filter(node => !(node.classList && node.classList.contains("MSI"))) // Exclude MSI elements
+                    .map(node => node.textContent.trim())
+                    .join(" ").toLowerCase().replace(/\s+/g, "-");
+                return cellText === filterInput.value;
             });
+            const matchesSearch = Array.from(row.querySelectorAll("td")).some(cell =>
+                cell.textContent.toLowerCase().includes(searchValue)
+            );
+            row.style.display = matchesColumns && matchesSearch ? "" : "none";
         });
     }
     
     function initializeGlobalFilterInput() {
         // Global text filter for all table rows
-        const listTable = document.getElementById("listTable");
         const globalFilterInput = document.getElementById("filterInput");
-        globalFilterInput.addEventListener("input", () => {
-            const filterValue = globalFilterInput.value.toLowerCase();
-            const rows = listTable.querySelectorAll("tbody tr");
-            rows.forEach(row => {
-                const isVisible = Array.from(row.querySelectorAll("td")).some(cell =>
-                    cell.textContent.toLowerCase().includes(filterValue)
-                );
-                row.style.display = isVisible ? "" : "none";
-            });
-        });
+        globalFilterInput.addEventListener("input", applyFilters);
     }
     
     
-    function initiateRowSaveButtons() {
-        const rows = document.querySelectorAll("tbody tr");
-        const updatedRows = new Set();
-        const saveAllBtn = document.getElementById("saveAllBtn");
-        
-        
+    // Shared by all rows, including rows added later
+    const updatedRows = new Set();
+    const saveAllBtn = document.getElementById("saveAllBtn");
+
+    // Save All button functionality
+    saveAllBtn.addEventListener("click", () => {
+        updatedRows.forEach((row) => saveRow(row));
+        updatedRows.clear(); // Clear the list of updated rows
+        saveAllBtn.style.display = "none"; // Hide "Save All" button
+    });
+
+    function initiateRowSaveButtons(rows = document.querySelectorAll("tbody tr")) {
         rows.forEach(row => {
             const cells = row.querySelectorAll("[contenteditable]");
             const saveButton = row.querySelectorAll(".save-btn");
            
             
             // Store initial cell values
-            const originalValues = Array.from(cells).map(cell => cell.textContent.trim());
+            row.savedValues = Array.from(cells).map(cell => cell.textContent.trim()); // on the row so modal and bulk saves can refresh it
     
             // Add event listener to each editable cell
             cells.forEach((cell, index) => {
@@ -232,7 +243,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     const currentValues = Array.from(cells).map(c => c.textContent.trim());
     
                     // Check if any value has changed compared to the original
-                    const isEdited = currentValues.some((value, i) => value !== originalValues[i]);
+                    const isEdited = currentValues.some((value, i) => value !== row.savedValues[i]);
                     updatedRows.add(row); // Track the updated row
                     // Show or hide the save button based on changes
                     saveButton.forEach(button => {
@@ -241,13 +252,6 @@ document.addEventListener("DOMContentLoaded", function () {
                     saveAllBtn.style.display = updatedRows.size > 0 ? "inline-block" : "none";
                     
                 });
-            });
-    
-            // Save All button functionality
-            saveAllBtn.addEventListener("click", () => {
-                updatedRows.forEach((row) => saveRow(row));
-                updatedRows.clear(); // Clear the list of updated rows
-                saveAllBtn.style.display = "none"; // Hide "Save All" button
             });
     
             // Save button functionality
@@ -278,7 +282,7 @@ document.addEventListener("DOMContentLoaded", function () {
                                     row.classList.remove("row-updated");
                                 }, 5000); // Highlight for 2 seconds
                             }
-                            button.style.display = "none"; // Hide the save button after saving
+                            saveButton.forEach(b => b.style.display = "none"); // Hide the save buttons after saving
                         } else {
                             alert("Failed to save row.");
                         }
@@ -302,9 +306,8 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    function initiateEditButtons() {
-        const editButtons = document.querySelectorAll(".edit-button");
-        const entryIdInput = document.getElementById("entryId");
+    function initiateEditButtons(rows = document.querySelectorAll("tbody tr")) {
+        const editButtons = Array.from(rows).flatMap(row => Array.from(row.querySelectorAll(".edit-button")));
         const editNameInput = document.getElementById("editName");
         const editEventInput = document.getElementById("editEvent");
         const eventDatalist = document.getElementById("eventList");
@@ -421,7 +424,85 @@ document.addEventListener("DOMContentLoaded", function () {
                     }
                 });
                 editModal.style.display = "block";
-                    // Close modal when clicking the "X" button
+            });
+        });
+    }
+
+
+
+    // Set up the MutationObserver
+    const observer = new MutationObserver(() => {
+        initializeFilters();
+        updateStickyPosition();
+    });
+    // Observer configuration
+    const observerConfig = {
+        childList: true,
+        attributes: false, // row classes and styles do not change the filter options
+        characterData: true,
+        subtree: true
+    };
+    // Start observing the table body for child node changes
+    observer.observe(tableBody, observerConfig);
+
+    const mainHeader = document.getElementById("main-header");
+    const editRow = document.querySelector(".editRow");
+    
+    const calculateTotalHeight = () => {
+        const mainHeaderHeight = mainHeader.getBoundingClientRect().height;
+        const editRowHeight = editRow.getBoundingClientRect().height;
+        const totalHeight = mainHeaderHeight + editRowHeight;
+        
+        document.documentElement.style.setProperty("--edit-row-height", `${totalHeight}px`);
+        document.documentElement.style.setProperty("--header-row-height", `${mainHeaderHeight}px`);
+    };
+    
+    calculateTotalHeight();
+    // Update on page load and resize
+
+    // Utility to temporarily disable the observer
+    function withObserverDisabled(callback) {
+        observer.disconnect(); // Stop observing
+        callback(); // Perform the desired operation
+        observer.observe(tableBody, observerConfig); // Resume observing
+    }
+    function handleFocus() {
+        console.log("Disabling observer for contenteditable.");
+        observer.disconnect(); // Temporarily disable the observer
+    }
+    
+    function handleBlur() {
+        console.log("Re-enabling observer after contenteditable.");
+        observer.observe(document.querySelector("#listTable tbody"), observerConfig); // Re-enable the observer
+        initializeFilters(); // pick up what was typed
+    }
+
+     const updateStickyPosition = () => {
+        calculateTotalHeight();
+    };
+    
+    // Watch for changes to the editRow element height using ResizeObserver
+    const resizeObserver = new ResizeObserver(() => {
+        calculateTotalHeight();
+    });
+    
+    resizeObserver.observe(editRow);
+    resizeObserver.observe(mainHeader);
+    updateStickyPosition();
+    window.addEventListener("resize", updateStickyPosition);
+    window.addEventListener("scroll", updateStickyPosition); 
+
+    initializeFilters();
+    initializeSorters();
+    initializeGlobalFilterInput();
+    initiateRowSaveButtons();
+    initializeContentEditableListeners();
+    initiateEditButtons();
+    document.querySelectorAll("#listTable select.filter-input").forEach(filterInput => {
+        filterInput.addEventListener("change", applyFilters);
+    });
+
+    // Close modal when clicking the "X" button
     closeModal.addEventListener("click", () => {
         editModal.style.display = "none";
     });
@@ -505,98 +586,11 @@ document.addEventListener("DOMContentLoaded", function () {
         editForm.submit();
 
     });
-            });
-        });
-    }
 
-
-
-    // Set up the MutationObserver
-    const observer = new MutationObserver((mutationsList) => {
-        for (const mutation of mutationsList) {
-            if (mutation.type === "childList" || mutation.type === "subtree") {
-                initializeFilters();
-                initializeSorters();
-                initializeGlobalFilterInput();
-                initiateRowSaveButtons();
-                initializeContentEditableListeners();
-                initiateEditButtons();
-                updateStickyPosition();
-                break; // Only need to reinitialize once per batch
-            }
-            if (mutation.type === "characterData" ||  mutation.type === "attributes") {
-                initializeFilters();
-                initializeSorters();
-                initializeGlobalFilterInput();
-            }
-        }
-    });
-    // Observer configuration
-    const observerConfig = {
-        childList: true,
-        attributes: true,
-        characterData: true,
-        subtree: true
-    };
-    // Start observing the table body for child node changes
-    observer.observe(tableBody, observerConfig);
-
-    const mainHeader = document.getElementById("main-header");
-    const editRow = document.querySelector(".editRow");
-    
-    const calculateTotalHeight = () => {
-        const mainHeaderHeight = mainHeader.getBoundingClientRect().height;
-        const editRowHeight = editRow.getBoundingClientRect().height;
-        const totalHeight = mainHeaderHeight + editRowHeight;
-        
-        document.documentElement.style.setProperty("--edit-row-height", `${totalHeight}px`);
-        document.documentElement.style.setProperty("--header-row-height", `${mainHeaderHeight}px`);
-    };
-    
-    calculateTotalHeight();
-    // Update on page load and resize
-
-    // Utility to temporarily disable the observer
-    function withObserverDisabled(callback) {
-        observer.disconnect(); // Stop observing
-        callback(); // Perform the desired operation
-        observer.observe(tableBody, observerConfig); // Resume observing
-    }
-    function handleFocus() {
-        console.log("Disabling observer for contenteditable.");
-        observer.disconnect(); // Temporarily disable the observer
-    }
-    
-    function handleBlur() {
-        console.log("Re-enabling observer after contenteditable.");
-        observer.observe(document.querySelector("#listTable tbody"), observerConfig); // Re-enable the observer
-    }
-
-     const updateStickyPosition = () => {
-        calculateTotalHeight();
-    };
-    
-    // Watch for changes to the editRow element height using ResizeObserver
-    const resizeObserver = new ResizeObserver(() => {
-        calculateTotalHeight();
-    });
-    
-    resizeObserver.observe(editRow);
-    resizeObserver.observe(mainHeader);
-    updateStickyPosition();
-    window.addEventListener("resize", updateStickyPosition);
-    window.addEventListener("scroll", updateStickyPosition); 
-
-    initializeFilters();
-    initializeSorters();
-    initializeGlobalFilterInput();
-    initiateRowSaveButtons();
-    initializeContentEditableListeners();
-    initiateEditButtons();
-
-    
-    document.querySelectorAll(".set-list-number").forEach(link => {
-        link.addEventListener("click", (event) => {
+    // Delegated, so rows added later are covered too
+    tableBody.addEventListener("click", (event) => {
+            const link = event.target.closest(".set-list-number");
+            if (!link) return;
             event.preventDefault();
             
 
@@ -625,7 +619,6 @@ document.addEventListener("DOMContentLoaded", function () {
             })
 
             .catch(error => console.error("Error:", error));
-        });
     });
     
 
@@ -670,6 +663,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     // Update event field
                     const eventCell = row.querySelector(`#event-${entryId}`);
                     if (eventCell) eventCell.textContent = editEvent;
+                    row.savedValues = Array.from(row.querySelectorAll("[contenteditable]")).map(cell => cell.textContent.trim());
                 }
                 alert("Entry successfully updated!");
                 closeModalFktn(); // Function to close the modal
@@ -703,19 +697,18 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     });
 
-    rowCheckboxes.forEach(checkbox => {
-        checkbox.addEventListener("change", () => {
-            checkbox.closest("tr").classList.add("selected-row");
-            if (!checkbox.checked) {
-                checkbox.closest("tr").classList.remove("selected-row");
-                selectAllCheckbox.checked = false;
-            } else if ([...rowCheckboxes].every(cb => cb.checked)) {
-                selectAllCheckbox.checked = true;
-            }
-
-            
-
-        });
+    tableBody.addEventListener("change", (event) => {
+        const checkbox = event.target.closest(".row-checkbox");
+        if (!checkbox) return;
+        const row = checkbox.closest("tr");
+        // keep the hidden mobile/desktop twin in the same state
+        row.querySelectorAll(".row-checkbox").forEach(cb => cb.checked = checkbox.checked);
+        row.classList.toggle("selected-row", checkbox.checked);
+        if (!checkbox.checked) {
+            selectAllCheckbox.checked = false;
+        } else if (Array.from(tableBody.querySelectorAll(".row-checkbox")).every(cb => cb.checked)) {
+            selectAllCheckbox.checked = true;
+        }
     });
 
 
@@ -723,17 +716,13 @@ document.addEventListener("DOMContentLoaded", function () {
     //initiate edit multiple objects modal
     editSelectedButton.addEventListener("click", () => {
         // Gather IDs of selected rows
-        const selectedRows = Array.from(rowCheckboxes).filter(cb => cb.checked);
+        const selectedRows = getSelectedRows();
         if (selectedRows.length === 0) {
             alert("Please select at least one item to edit.");
             return;
         }
-        // Pre-fill modal fields based on the first selected row (optional)
-        const firstSelectedRow = selectedRows[0].closest("tr");
-        const eventValue = firstSelectedRow.querySelector("td[id^='event-']").textContent.trim();
-        const nameValue = firstSelectedRow.querySelector("td[id^='name-']").textContent.trim();
 
-        editSelectedEventInput.value = eventValue; // Pre-fill event
+        editSelectedEventInput.value = ""; // empty keeps each list's own event
         editNamePrefixInput.value = ""; // Example: Start with empty prefix
         // Populate datalist with all event options from the table
         eventDatalist.innerHTML = ""; // Clear previous options
@@ -753,9 +742,7 @@ document.addEventListener("DOMContentLoaded", function () {
     //delete all selected
     deleteForm.addEventListener("submit", function (event) {
         event.preventDefault(); // Prevent default form submission
-        const selectedIds = Array.from(rowCheckboxes)
-        .filter(checkbox => checkbox.checked)
-        .map(checkbox => checkbox.value); // Collect the IDs of selected rows
+        const selectedIds = getSelectedRows().map(row => row.id); // Collect the IDs of selected rows
 
         // If no rows are selected, alert the user
         if (selectedIds.length === 0) {
@@ -800,7 +787,7 @@ document.addEventListener("DOMContentLoaded", function () {
         event.preventDefault();
 
         // Collect selected rows
-        const selectedRows = Array.from(rowCheckboxes).filter(cb => cb.checked);
+        const selectedRows = getSelectedRows();
 
         // Gather input values from the modal
         const newEvent = editSelectedEventInput.value.trim();
@@ -812,9 +799,8 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         // Create an array to send the changes
-        const updates = selectedRows.map(checkbox => {
-            const row = checkbox.closest("tr");
-            const id = checkbox.value; // Assuming the checkbox's value is the ID
+        const updates = selectedRows.map(row => {
+            const id = row.id;
             return {
                 id: id,
                 event: newEvent || row.querySelector("td[id^='event-']").textContent.trim(),
@@ -840,8 +826,9 @@ document.addEventListener("DOMContentLoaded", function () {
                             row.querySelector("td[id^='event-']").textContent = update.event;
                         }
                         if (namePrefix) {
-                            row.querySelector("td[id^='name-']").textContent = update.name;
+                            row.querySelector("td[id^='name-'] .nameField").textContent = update.name;
                         }
+                        row.savedValues = Array.from(row.querySelectorAll("[contenteditable]")).map(cell => cell.textContent.trim());
                     });
                     editSelectedModal.style.display = "none";
 
@@ -858,9 +845,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
     // Handle "Duplicate Selected" button click
     duplicateSelectedButton.addEventListener("click", () => {
-        const selectedIds = Array.from(rowCheckboxes)
-        .filter(checkbox => checkbox.checked)
-        .map(checkbox => checkbox.value); // Collect the IDs of selected rows
+        const selectedIds = getSelectedRows().map(row => row.id); // Collect the IDs of selected rows
 
         // If no rows are selected, alert the user
         if (selectedIds.length === 0) {
@@ -889,9 +874,13 @@ document.addEventListener("DOMContentLoaded", function () {
                     tempContainer.innerHTML = data.duplicates;
 
                     // Append each row to the table
-                    Array.from(tempContainer.querySelectorAll("tr")).forEach(newRow => {
+                    const newRows = Array.from(tempContainer.querySelectorAll("tr"));
+                    newRows.forEach(newRow => {
                         tbody.appendChild(newRow);
                     });
+                    initiateRowSaveButtons(newRows);
+                    initializeContentEditableListeners();
+                    initiateEditButtons(newRows);
 
 
                 } else {

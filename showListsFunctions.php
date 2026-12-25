@@ -29,8 +29,11 @@ function generateListArray($results, $conn,$Periods=[["period"=>"LW"]]) {
                 $listArray[$listKey]["ShortBookName"] = strpos($temp,"Force")?substr($temp,0,strpos($temp,"Force")):$temp;  
             }
         }
-        $listArray[$listKey]["urlNew"] = $row['url']."&loadedListName=" . trim($row['name']??"") . ($row["tournament"]=="0"||$row["tournament"]=="none"?"":":" . trim($row["tournament"]??""));
-        $listArray[$listKey]["urlToListNew"] = $row['urlToList']."&loadedListName=" . trim($row['name']??"") . ($row["tournament"]=="0"||$row["tournament"]=="none"?"":":" . trim($row["tournament"]??""));
+        // name and event are user text inside a query string: encode them
+        $event = trim($row["tournament"]??"");
+        $loadedName = rawurlencode(trim($row['name']??"") . (in_array($event, ["","0","none"], true) ? "" : ":" . $event));
+        $listArray[$listKey]["urlNew"] = $row['url']."&loadedListName=" . $loadedName;
+        $listArray[$listKey]["urlToListNew"] = $row['urlToList']."&loadedListName=" . $loadedName;
         $listArray[$listKey]["urlToListNewBF"] = str_replace("listPrintGet.php","listPrintGetBFStyle.php",$listArray[$listKey]["urlToListNew"] );
         for ($formations=0; $formations < 6; $formations++) { 
             if (!empty($query["F{$formations}"]) && isset($conn[$query["pd"]])) {
