@@ -417,9 +417,11 @@ start working after the upgrade without anyone having asked for it.
 
   If the file on your server differs from the repository, add these two lines by hand instead of
   copying the file.
-- The repository has no `.htaccess` for the main site, so none is delivered. If the checks in
-  section 2 showed that `/error_log` or `/connection.log` is served there, add to the `.htaccess`
-  in the web root:
+- The repository has no `.htaccess` for the main site, so none is delivered. A 404 in the checks
+  of section 2 may only mean that the main site had no log file yet: the new version writes one
+  line per failed login, so the file can appear after the upgrade. Unless `/error_log` and
+  `/connection.log` already answer 403, add to the `.htaccess` in the web root (create the file
+  if there is none):
 
   ```
   <FilesMatch "^(error_log|connection\.log)$">
@@ -468,7 +470,7 @@ applies, on the second site.
 | 15 | Admin panel, only if you rebuild anyway: **this deletes and refills live tables.** Dump that period's database immediately before. Choose the period whose database is named in `db.php`, the only one the button worked on before, then "Rebuild Live Tables" | "rebuilt N tables". If you have no copy to test on, skip this check |
 | 16 | Admin panel: log in as a user who is not the administrator | Tables marked accessible can be opened and edited as before. Other tables answer "Invalid table" |
 | 17 | Look at the PHP error log of each site after these steps | No "Fatal error" lines. One "Failed login" line for the wrong password of check 4. If that line is missing, logging is off (section 3.1) |
-| 18 | Open `/ty/error_log`, `/ty/sessions_tmp/` plus the name of an existing session file, `/manage_table.php`, `/ty/manage_table.php`, `/ty/fowlistadministration/generatepw.php`, and `/docs/UPGRADE.md` if you uploaded it | 403 or 404 for every one. If whole pages answer 500 right after an `.htaccess` change, undo that change |
+| 18 | Open `/error_log`, `/connection.log`, `/ty/error_log`, `/ty/sessions_tmp/` plus the name of an existing session file, `/manage_table.php`, `/ty/manage_table.php`, `/ty/fowlistadministration/generatepw.php`, and `/docs/UPGRADE.md` if you uploaded it | 403 or 404 for every one. If check 17 found a log file under another name inside a web folder, open its address too. If whole pages answer 500 right after an `.htaccess` change, undo that change |
 
 ## 6. What behaves differently
 
@@ -529,6 +531,10 @@ an editor can notice.
   the periods of the new account to `user_database_access` (`user_id`, `database_name`).
   Afterwards empty both values in the file again, and never commit the file with values in it.
 - An edit is saved to its own table before another table or period is loaded.
+- Typing a new value over the key of a row (its primary key column) now renames that row: the row
+  under the old key is gone. Before, it added a second row and kept the old one. Tell the editors:
+  to make a copy, insert a new row and fill it in, and do not type or paste over the key of an
+  existing row. Other tables and saved lists that use the old key are not changed with it.
 - Emptying a number cell stores `NULL` when the column allows it, and 0 otherwise. Before, it always
   stored 0.
 - The first time you rebuild a period other than the one named in `db.php`, dump that period's
