@@ -30,10 +30,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([$name, $event, $id, (int)$_SESSION['user_id']]);
         }
         echo json_encode(['success' => true]);
+        $conn->close();
+        $pdo = null;
     } else {
         echo json_encode(['success' => false, 'error' => 'No updates provided']);
     }
 }
-$conn->close();
-$pdo = null;
 ?>

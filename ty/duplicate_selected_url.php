@@ -20,6 +20,13 @@ $response = ['success' => false, 'duplicates' => []];
 include "showListsFunctions.php";
 include_once 'sqlServerinfo.php';
 
+$listconn = [];
+foreach ($Periods as $period) {
+    $p = $period["period"];
+    $listconn[$p] = new mysqli($servername[$p], $phpUsername[$p], $phpPassword[$p], $dbname[$p]);
+    $listconn[$p]->set_charset("utf8mb4");
+}
+
 $newEntrys = [];
 
 foreach ($ids as $id) {
@@ -41,11 +48,14 @@ foreach ($ids as $id) {
         }
     }
 }
-$listArray = generateListArray($newEntrys, $conn);
+$listArray = generateListArray($newEntrys, $listconn, $Periods);
 $rowHtml = generateShowListRows($listArray);
 $response['success'] = true;
 $response['duplicates'] = $rowHtml;
 $pdo = null;
+foreach ($listconn as $connection) {
+    $connection->close();
+}
 $conn->close();
 echo json_encode($response);
 ?>

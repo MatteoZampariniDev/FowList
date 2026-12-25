@@ -26,7 +26,7 @@ if (!isset($listconn)) {
 <!DOCTYPE html>
 <html>
 <head>
-    <title><?=$_SESSION['username']??""?>'s Lists</title>
+    <title><?=htmlspecialchars($_SESSION['username'] ?? '', ENT_QUOTES, 'UTF-8')?>'s Lists</title>
     <link rel="icon" type="image/x-icon" href="/img/cardSmall.svg">
     <link rel='stylesheet' href="css/menu.css?v=<?=$cssVersion?>">
     <link rel='stylesheet' href='css/nations.css?v=<?=$cssVersion?>'>
