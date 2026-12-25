@@ -27,6 +27,13 @@ header('Content-Type: application/json');
 
 require_once 'db.php';
 
+// Panelens valda period (&db=...); utan parametern gäller db.php:s databas
+if (isset($_GET['db']) && (!in_array($_GET['db'], $_SESSION['allowed_databases'] ?? [], true) || !$db->select_db($_GET['db']))) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => 'Access denied to the selected database.']);
+    exit;
+}
+
 // Convert PHP errors/warnings to exceptions so we return JSON on failure
 ini_set('display_errors', 0);
 error_reporting(E_ALL);
@@ -92,7 +99,7 @@ SYNC COLUMNS
 ---------------------------------
 */
 $cols = $db->query("
-    SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_DEFAULT, IS_NULLABLE, EXTRA
+    SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, COLUMN_DEFAULT, IS_NULLABLE, EXTRA
     FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()
 ");
@@ -100,7 +107,6 @@ $cols = $db->query("
 while ($c = $cols->fetch_assoc()) {
     $table  = $c['TABLE_NAME'];
     $column = $c['COLUMN_NAME'];
-    $nrOfColumns++;
 
     $exists = $db->query("
         SELECT autoid
@@ -111,6 +117,7 @@ while ($c = $cols->fetch_assoc()) {
     if ($exists->num_rows > 0) {
         continue;
     }
+    $nrOfColumns++;
 
     /*
     Infer editor
@@ -120,10 +127,10 @@ while ($c = $cols->fetch_assoc()) {
 
     if (strpos($type, "text") !== false) {
         $editor = "textarea";
+    } elseif (strpos($c['COLUMN_TYPE'], "tinyint(1)") === 0) { // boolean; övriga tinyint är tal
+        $editor = "tickCross";
     } elseif (strpos($type, "int") !== false) {
         $editor = "number";
-    } elseif (strpos($type, "tinyint") !== false) {
-        $editor = "tickCross";
     }
 
     /*
@@ -138,7 +145,7 @@ while ($c = $cols->fetch_assoc()) {
     Insert metadata
     */
     $is_nullable = ($c['IS_NULLABLE'] == "YES") ? 1 : 0;
-    $default_val = $c['COLUMN_DEFAULT'] ? "'" . $db->real_escape_string($c['COLUMN_DEFAULT']) . "'" : "NULL";
+    $default_val = $c['COLUMN_DEFAULT'] !== null ? "'" . $db->real_escape_string($c['COLUMN_DEFAULT']) . "'" : "NULL";
 
     $db->query("
         INSERT INTO admin_columns (

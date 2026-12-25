@@ -57,6 +57,7 @@
             <!-- Parsad data hamnar här -->
         </tbody>
     </table>
+    <div id="result-sheet"></div>
 
     
 
@@ -76,6 +77,7 @@
             
             statusDiv.textContent = "Läser in och tolkar PDF... Vänligen vänta.";
             tbody.innerHTML = ""; // Rensa gammal data
+            document.getElementById('result-sheet').innerHTML = "";
             
             table.style.display = "none";
 
@@ -163,7 +165,7 @@
 
             // 2. Hitta ALLA äkta plutonsrubriker i hela texten först och spara deras positioner
             // Vi tillåter ett valfritt mellanslag i koden på slutet (t.ex. "TU111 a") tack vare \s*
-            const unitRegex = /([\p{L}\d\s'’\-]+?)\s*\(\s*T\s*([A-Z]{1,2})\s*(\d{2,3})\s*([a-zA-Z]?)\s*\)/gu;
+            const unitRegex = /((?:[\p{L}\d\s'’\-\/&]|\.(?=[\p{L}\d]))+?)\s*\(\s*T\s*([A-Z]{1,2})\s*(\d{2,3})\s*([a-zA-Z]?)\s*\)/gu;
 
             
 
@@ -196,7 +198,7 @@
                 // Tvätta enhetsnamnet från inledande sidnummer och nationsnamn (t.ex. "4 AMERICAN M1A1...")
                 let cleanUnitName = match[1].trim();
                 // Tar bort inledande siffror (sidnummer) och eventuella nationsord i början av namnet
-                cleanUnitName = cleanUnitName.replace(/^\d+\s*/, ''); // Tar bort "4 "
+                cleanUnitName = cleanUnitName.replace(/^\d+\s+/, ''); // Tar bort "4 "
                 cleanUnitName = cleanUnitName.replace(dynamicRegex, '');// Tar bort nationen
                 // 1. Ta bort allt som läckt med från föregående alternativ (t.ex. "1x M1A1HC Abrams 11 points")
                 cleanUnitName = cleanUnitName.replace(/.*?\d+\s*points?\s*/gi, '');
@@ -218,7 +220,7 @@
 
             // 3. Hitta ALLA poängrader i texten
             // Matchar t.ex: "4x AH-1 Cobra (TOW) 13 points" eller "2x A... 7 point"
-            const optionRegex = /(\d+x\s+.+?)(?:\s+(\d+)\s+points)/gi;
+            const optionRegex = /(\d+x\s+.+?)(?:\s+(\d+)\s+points?)/gi;
             let options = [];
             let optMatch;
 
@@ -286,8 +288,11 @@
             }
 
             statusDiv.textContent = `Klart! Processade ${options.length} rader baserat på en linjär textsträng.`;
-            table.style.display = "table";
-                      table = jspreadsheet(document.getElementById("result-table"), {
+            // jspreadsheet ersätter tabellen den får: ge den en kopia, så att nästa PDF kan fylla originalet
+            const sheet = table.cloneNode(true);
+            sheet.style.display = "table";
+            document.getElementById('result-sheet').appendChild(sheet);
+                      jspreadsheet(sheet, {
     
     worksheets: [{
       minDimensions: 6,

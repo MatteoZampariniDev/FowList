@@ -73,6 +73,7 @@ switch ($action) {
             echo json_encode([]);
             exit;
         }
+        requireCommentAccess($db, $tableName);
         $stmt = $db->prepare("SELECT * FROM admin_comments WHERE table_name = ? AND row_key = ? AND column_name = ? ORDER BY created_at ASC");
         $stmt->bind_param("sss", $tableName, $rowKey, $columnName);
         $stmt->execute();
@@ -88,6 +89,7 @@ switch ($action) {
             echo json_encode([]);
             exit;
         }
+        requireCommentAccess($db, $tableName);
         $stmt = $db->prepare("SELECT * FROM admin_comments WHERE table_name = ? ORDER BY created_at ASC");
         $stmt->bind_param("s", $tableName);
         $stmt->execute();
@@ -110,6 +112,7 @@ switch ($action) {
             echo json_encode(['success' => false, 'error' => 'Missing required fields', $body]);
             exit;
         }
+        requireCommentAccess($db, $tableName);
     $stmt = $db->prepare("INSERT INTO admin_comments (table_name, row_key, column_name, comment, user_id, username) 
         VALUES (?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE comment = VALUES(comment), username = VALUES(username), user_id = VALUES(user_id)
@@ -123,6 +126,17 @@ switch ($action) {
     case 'delete_comment':
         $body = json_decode(file_get_contents('php://input'), true);
         $commentId = (int)($body['id'] ?? 0);
+        if (!in_array($_SESSION['user_id'] ?? null, [5])) {
+            $stmt = $db->prepare("SELECT table_name, username FROM admin_comments WHERE id = ?");
+            $stmt->bind_param("i", $commentId);
+            $stmt->execute();
+            $old = $stmt->get_result()->fetch_assoc();
+            requireCommentAccess($db, $old['table_name'] ?? '');
+            // Bara författaren eller admin; inloggningen skiljer inte på versaler
+            if (strcasecmp($old['username'] ?? '', $_SESSION['username'] ?? '') !== 0) {
+                jsonError('Access denied');
+            }
+        }
         $stmt = $db->prepare("DELETE FROM admin_comments WHERE id = ?");
         $stmt->bind_param("i", $commentId);
         $stmt->execute();
@@ -163,7 +177,8 @@ if (!in_array($_SESSION['user_id'] ?? null, [5]) && !($table === 'admin_tables' 
     if (!$hasAccess) {
         jsonError('Invalid table');
     }
-    if ($isAdminTable && !in_array($action, ['schema', 'data', 'dropdown_options', 'generators'], true)) {
+    // sync_column ändrar schemat: bara admin, som syncSchema.php och rebuild.php
+    if ($action === 'sync_column' || ($isAdminTable && !in_array($action, ['schema', 'data', 'dropdown_options', 'generators'], true))) {
         jsonError('Access denied');
     }
 }
@@ -319,6 +334,20 @@ function upload_svg() {
 
 
 
+// Kommentarer följer måltabellens access, som tabellen själv
+function requireCommentAccess($db, $tableName)
+{
+    if (in_array($_SESSION['user_id'] ?? null, [5])) {
+        return;
+    }
+    $stmt = $db->prepare("SELECT 1 FROM admin_tables WHERE table_name = ? AND access = 1");
+    $stmt->bind_param('s', $tableName);
+    $stmt->execute();
+    if (!$stmt->get_result()->fetch_assoc()) {
+        jsonError('Invalid table');
+    }
+}
+
 function validateTable($db, $table)
 {
     $stmt = $db->prepare("
@@ -369,8 +398,9 @@ function syncColumnToDatabase($db, $table)
     }
 
     // 2. Kontrollera om kolumnen redan finns i den fysiska tabellen
-    $checkPhysical = $db->query("SHOW COLUMNS FROM `{$table}` LIKE '{$columnName}'");
+    $checkPhysical = $db->query("SHOW FULL COLUMNS FROM `{$table}` WHERE Field = '" . $db->real_escape_string($columnName) . "'");
     $columnExistsPhysically = ($checkPhysical->num_rows > 0);
+    $live = $columnExistsPhysically ? $checkPhysical->fetch_assoc() : null;
 
     // 3. Bestäm MySQL-datatyp (t.ex. INT, VARCHAR(255) etc.)
     $mysqlType = !empty($meta['mysql_type']) ? trim($meta['mysql_type']) : 'VARCHAR(255)';
@@ -387,8 +417,27 @@ function syncColumnToDatabase($db, $table)
         if ($trimmedDefault === '' || $trimmedDefault === "''" || $trimmedDefault === '""') {
             $defaultDefinition = ''; // Sätt ett rent tomt MySQL-standardvärde
         } else {
-            // För vanliga textvärden, escape:a strängen ordentligt
-            $defaultDefinition = 'DEFAULT "' . $db->real_escape_string($trimmedDefault) . '"';
+            if (preg_match('/^current_timestamp(\(\d*\))?$/i', $trimmedDefault)) {
+                $defaultDefinition = 'DEFAULT ' . $trimmedDefault;
+            } else {
+                // MariaDB lämnar strängdefaults redan citerade ('abc')
+                if (preg_match("/^'(.*)'$/s", $trimmedDefault, $quoted)) {
+                    $trimmedDefault = str_replace("''", "'", $quoted[1]);
+                }
+                // För vanliga textvärden, escape:a strängen ordentligt
+                $defaultDefinition = 'DEFAULT "' . $db->real_escape_string($trimmedDefault) . '"';
+            }
+        }
+    }
+
+    // syncSchema sparar bara DATA_TYPE: MODIFY får inte tappa längd, unsigned, kollation, auto_increment eller ON UPDATE
+    if ($live && strcasecmp($mysqlType, preg_replace('/[( ].*$/s', '', $live['Type'])) === 0) {
+        $mysqlType = $live['Type'] . ($live['Collation'] !== null ? " COLLATE {$live['Collation']}" : '');
+        if (stripos($live['Extra'], 'auto_increment') !== false) {
+            $nullDefinition = 'NOT NULL';
+            $defaultDefinition = 'AUTO_INCREMENT';
+        } elseif (preg_match('/on update current_timestamp(\(\d*\))?/i', $live['Extra'], $onUpdate)) {
+            $defaultDefinition .= ' ' . $onUpdate[0];
         }
     }
 
@@ -397,23 +446,31 @@ function syncColumnToDatabase($db, $table)
     $keyNote = "";
 
     // --- SPECIALHANTERING FÖR BYTING AV PRIMARY KEY TILL AUTO_INCREMENT ---
+    $pkSql = '';
     if (strpos(strtolower($mysqlType), 'auto_increment') !== false) {
         $nullDefinition = 'NOT NULL'; 
 
         // 1. Kontrollera om tabellen har en befintlig primärnyckel
         $pkCheck = $db->query("SHOW KEYS FROM `{$table}` WHERE Key_name = 'PRIMARY'");
+        $pkDefinition = ' PRIMARY KEY';
         
         if ($pkCheck->num_rows > 0) {
             $pkRow = $pkCheck->fetch_assoc();
             $oldPkColumn = $pkRow['Column_name']; 
 
             // Om den gamla primärnyckeln INTE är samma kolumn som vi vill skapa nu
-            if ($oldPkColumn !== $columnName) {
+            if (strcasecmp($oldPkColumn, $columnName) !== 0) {
+                // Körs i samma ALTER som kolumnändringen: misslyckas den står den gamla nyckeln kvar
                 // A. Ta bort den gamla primärnyckel-statusen från tabellen
-                $db->query("ALTER TABLE `{$table}` DROP PRIMARY KEY");
+                $pkSql = "DROP PRIMARY KEY, ";
                 
                 // B. Lägg till ett UNIQUE-index på den gamla nyckeln så att inga dubbletter skapas
-                $db->query("ALTER TABLE `{$table}` ADD UNIQUE INDEX `unique_{$oldPkColumn}` (`{$oldPkColumn}`)");
+                $uniqueName = $db->real_escape_string("unique_{$oldPkColumn}");
+                if ($db->query("SHOW KEYS FROM `{$table}` WHERE Key_name = '{$uniqueName}'")->num_rows === 0) {
+                    $pkSql .= "ADD UNIQUE INDEX `unique_{$oldPkColumn}` (`{$oldPkColumn}`), ";
+                }
+            } else {
+                $pkDefinition = '';
             }
         }
 
@@ -422,16 +479,16 @@ function syncColumnToDatabase($db, $table)
         $cleanMysqlType = trim($cleanMysqlType); 
 
         // 3. Eftersom fältet ska bli AUTO_INCREMENT sätter vi den definitionen direkt
-        $defaultDefinition = "AUTO_INCREMENT PRIMARY KEY";
+        $defaultDefinition = "AUTO_INCREMENT{$pkDefinition}";
         $mysqlType = $cleanMysqlType;
         $keyNote = " till att vara ny PRIMARY KEY";
     }
 
     // 4. Bygg ombyggnadsfrågan (ALTER TABLE) - Nu helt felsäker!
     if ($columnExistsPhysically) {
-        $sql = "ALTER TABLE `{$table}` MODIFY COLUMN `{$columnName}` {$mysqlType} {$nullDefinition} {$defaultDefinition}";
+        $sql = "ALTER TABLE `{$table}` {$pkSql}MODIFY COLUMN `{$columnName}` {$mysqlType} {$nullDefinition} {$defaultDefinition}";
     } else {
-        $sql = "ALTER TABLE `{$table}` ADD COLUMN `{$columnName}` {$mysqlType} {$nullDefinition} {$defaultDefinition}";
+        $sql = "ALTER TABLE `{$table}` {$pkSql}ADD COLUMN `{$columnName}` {$mysqlType} {$nullDefinition} {$defaultDefinition}";
     }
 
     // 5. Kör frågan mot MySQL
@@ -819,6 +876,7 @@ function updateRow($db, $table, $primaryKey, $id, $data) {
 
         // 1. Fetch column types from the database to know which columns are integers/numbers
     $columnTypes = [];
+    $nullable = [];
     $colsRes = $db->query("SHOW COLUMNS FROM `{$table}`");
     while ($col = $colsRes->fetch_assoc()) {
         $field = $col['Field'];
@@ -826,11 +884,7 @@ function updateRow($db, $table, $primaryKey, $id, $data) {
         
         // Store true if it's an integer, decimal, float etc.
         $columnTypes[$field] = (bool)preg_match('/(int|decimal|float|double|number|tinyint)/', $type);
-
-        // Fix NOT NULL columns without default values (Your existing logic)
-        if ($field !== $primaryKey && !array_key_exists($field, $data) && strtoupper($col['Null']) === 'NO' && ($col['Default'] === null || strtoupper($col['Default']) === 'NULL')) {
-            $data[$field] = $columnTypes[$field] ? 0 : '';
-        }
+        $nullable[$field] = strtoupper($col['Null']) === 'YES';
     }
 
     $fields = [];
@@ -842,7 +896,7 @@ function updateRow($db, $table, $primaryKey, $id, $data) {
         $types .= 's';
         if (isset($columnTypes[$field]) && $columnTypes[$field] === true) {
         if ($value === '' || $value === null) {
-            $data[$field] = 0; // Prevent "Incorrect integer value" crash
+            $value = $nullable[$field] ? null : 0; // Prevent "Incorrect integer value" crash
         }
     }
         if ($value === false) {
@@ -947,7 +1001,7 @@ function insertRow($db, $table) {
 
     if (count($data) === 0 && $isAutoIncrement) {
         $sql = "INSERT INTO `{$table}` () VALUES ()";
-        $db->query($sql);
+        if (!$db->query($sql)) jsonError($db->error);
         $newId = $db->insert_id;
     } else {
         // --- FIX FOR INCORRECT INTEGER VALUE ---
@@ -975,7 +1029,7 @@ function insertRow($db, $table) {
         $sql = "INSERT INTO `{$table}` (" . implode(',', $columns) . ") VALUES (" . implode(',', $placeholders) . ")";
         $stmt = $db->prepare($sql);
         $stmt->bind_param($types, ...$values);
-        $stmt->execute();
+        if (!$stmt->execute()) jsonError($stmt->error);
         
         if ($isAutoIncrement) {
             $newId = $stmt->insert_id;
@@ -1010,11 +1064,18 @@ function batchSaveRows($db, $table) {
     // 1. Fetch valid physical columns AND detect their structural database data types
     $validColumns = [];
     $columnTypes = []; // Keeps track of numeric columns
+    $nullable = [];
+    $pkIsAuto = false;
+    $newIds = []; // index i rader -> id som databasen gav den nya raden
     
     $colsRes = $db->query("SHOW COLUMNS FROM `{$table}`");
     while ($col = $colsRes->fetch_assoc()) {
         $field = $col['Field'];
         $validColumns[] = $field;
+        $nullable[$field] = strtoupper($col['Null']) === 'YES';
+        if ($field === $primaryKey && stripos($col['Extra'], 'auto_increment') !== false) {
+            $pkIsAuto = true;
+        }
         
         // Track if this column type is an integer, decimal, float, or tinyint
         $type = strtolower($col['Type']);
@@ -1024,7 +1085,7 @@ function batchSaveRows($db, $table) {
     $db->begin_transaction();
     try {
         // 2. Loop through each submitted row payload
-        foreach ($rader as $data) {
+        foreach ($rader as $i => $data) {
             $oldId = $data['__oldPk'] ?? null; // sätts av admin.js när primärnyckeln har bytts
             
             // 3. Clean out virtual fields AND convert empty numeric cells to 0
@@ -1038,7 +1099,7 @@ function batchSaveRows($db, $table) {
                 // If this column is a number in MySQL but Jspreadsheet sent an empty string ""
                 if (isset($columnTypes[$key]) && $columnTypes[$key] === true) {
                     if ($value === '' || $value === null) {
-                        $data[$key] = 0; // Enforce a valid zero to prevent MySQL Strict mode crash
+                        $data[$key] = $nullable[$key] ? null : 0; // Enforce a valid zero to prevent MySQL Strict mode crash
                     }
                 }
             }
@@ -1119,6 +1180,10 @@ function batchSaveRows($db, $table) {
                 $stmt = $db->prepare($sql);
                 $stmt->bind_param($types, ...$values);
                 $stmt->execute();
+                // Bara för rader utan id: annars kan insert_id höra till en annan auto_increment-kolumn
+                if ($pkIsAuto && $stmt->insert_id && (empty($id) || strpos((string)$id, 'new-') === 0)) {
+                    $rader[$i][$primaryKey] = $newIds[$i] = $stmt->insert_id;
+                }
                 $stmt->close();
             }
         }
@@ -1174,6 +1239,7 @@ function batchSaveRows($db, $table) {
             'success' => true,
             'message' => 'Batch save completed successfully',
             'recalculated' => $batchRecalculated,
+            'newIds' => (object)$newIds,
             'debug_source' => 'PHP batchSaveRows() function'
         ]);
     } catch (Exception $e) {
