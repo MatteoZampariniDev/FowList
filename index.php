@@ -25,7 +25,7 @@ include "htmlFunctions.php";
     <link rel='stylesheet' href='css/nations.css?v=<?=$cssVersion?>'>
     <link rel='stylesheet' href='css/index.css?v=<?=$cssVersion?>'>
     <link rel='stylesheet' href='css/cardNotes.css?v=<?=$cssVersion?>'>
-    <title>FOW List<?=((isset($bookTitle))?" - ". $bookTitle:"") . ((isset($formationTitle[1]))?" - " . $formationTitle[1]:"") . ((isset($formationTitle[2]))?" - " . $formationTitle[2]:"")?>: army lists builder for Flames of War</title>
+    <title>FOW List<?=((isset($bookTitle))?" - ". $bookTitle:"") . ((isset($boxesPlatoonsData[1]["formationTitle"]))?" - " . $boxesPlatoonsData[1]["formationTitle"]:"") . ((isset($boxesPlatoonsData[2]["formationTitle"]))?" - " . $boxesPlatoonsData[2]["formationTitle"]:"")?>: army lists builder for Flames of War</title>
     <link rel="icon" type="image/x-icon" href="/img/<?=htmlspecialchars((string)($query["ntn"]??"Card"), ENT_QUOTES)?>.svg">
     <script>
         const linkQuery = <?= json_encode($linkQuery, JSON_HEX_TAG); ?>;
@@ -383,19 +383,19 @@ if (isset($formation["boxes"])) {
     <?php } elseif ($alliedFormationEval) { ?>
     <div class="Formation">
         <div class='Formation'>
-            <?=generateDroppdownHTML($formation["currentFormation"] . "Book", $formation["currentFormation"] . "Book",  $formation["books"],false)?>
-            <?=generateDroppdownHTML($formation["currentFormation"], $formation["currentFormation"],  $formation["thisFormationList"],false,"Formation")?>
+            <?=generateDroppdownHTML($formation["currentFormation"] . "Book", $formation["currentFormation"] . "Book",  $formation["books"],true)?>
+            <?=generateDroppdownHTML($formation["currentFormation"], $formation["currentFormation"],  $formation["thisFormationList"]??[],true,"Formation")?>
 
             <div class='grid'>
 
-                <?= generateFormationButtonsHTML($formation["thisFormationList"], $formation["BookTitle"], $formation["thisNation"], $formation["currentFormation"], isset($currentPlatoon)?$currentPlatoon:"", isset($currentUnit)?$currentUnit:"", $insignia)?>
+                <?= generateFormationButtonsHTML($formation["thisFormationList"]??[], $formation["BookTitle"]??"", $formation["thisNation"], $formation["currentFormation"], isset($currentPlatoon)?$currentPlatoon:"", isset($currentUnit)?$currentUnit:"", $insignia)?>
             </div>
         </div>
     </div>
     <?php } elseif ($alliedBooksEval) { ?>
 
     <div class="Formation">
-        <?=generateDroppdownHTML($formation["currentFormation"] . "Book", $formation["currentFormation"] . "Book",  $formation["books"],false,"Select Allied Book")?>
+        <?=generateDroppdownHTML($formation["currentFormation"] . "Book", $formation["currentFormation"] . "Book",  $formation["books"],true,"Select Allied Book")?>
 
         <?=generateBookBoxes($formation["books"],$query,$formation["currentFormation"] . "Book")?>
 
@@ -670,7 +670,7 @@ foreach ($formSupBoxesPlatoonsData as $unique_type => $type_boxes) {
                                 "cardNr" => $platoonInBox["cardNr"]??false,
                                 "dynamic" => $query["dpVer"]??false,
                                 "pd" => $query["pd"]??false,
-                                "forceBook" => $ccbookTitle??false,
+                                "forceBook" => $ccBookTitle??false,
                                 "currentFormation" => $type_boxes["currentFormation"]??false
                                 ]??[]))?>">
                         <label for="<?=$boxPositionID?>1">

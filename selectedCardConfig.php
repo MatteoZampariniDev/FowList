@@ -41,6 +41,9 @@ try {
 
     $cardItems = queryToItems($cardQuery, $conn);
 
+    if ($cardItems && !$cardItems[0]["limited"]) {
+        $cardItems[0]["totalPrice"] = $cardItems[0]["price"] * (int)($data['numbers']??1);
+    }
     $html = cardConfigHTML($cardItems[0],$data['numbers']??1);
 
     // Return the result as JSON

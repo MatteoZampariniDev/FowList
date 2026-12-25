@@ -22,7 +22,7 @@ include "htmlFunctions.php";
     <link rel='stylesheet' href='css/nations.css?v=<?=$cssVersion?>'>
     <link rel='stylesheet' href='css/index.css?v=<?=$cssVersion?>'>
     <link rel='stylesheet' href='css/cardNotes.css?v=<?=$cssVersion?>'>
-    <title>TY List<?=((isset($bookTitle))?" - ". $bookTitle:"") . ((isset($formationTitle[1]))?" - " . $formationTitle[1]:"") . ((isset($formationTitle[2]))?" - " . $formationTitle[2]:"")?></title>
+    <title>TY List<?=((isset($bookTitle))?" - ". $bookTitle:"") . ((isset($boxesPlatoonsData[1]["formationTitle"]))?" - " . $boxesPlatoonsData[1]["formationTitle"]:"") . ((isset($boxesPlatoonsData[2]["formationTitle"]))?" - " . $boxesPlatoonsData[2]["formationTitle"]:"")?></title>
     <link rel="icon" type="image/x-icon" href="img/<?=htmlspecialchars((string)($query["ntn"]??"Card"), ENT_QUOTES)?>.svg">
     <script>
         const linkQuery = <?= json_encode($linkQuery, JSON_HEX_TAG); ?>;
@@ -33,6 +33,9 @@ include "htmlFunctions.php";
 <?php include "menu.php";
 
 $pdo = null;?>
+<div id="toast" style="position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background-color: #333; color: #fff; padding: 12px 24px; border-radius: 8px; opacity: 0; transition: opacity 0.5s ease, transform 0.5s ease; z-index: 9999; pointer-events: none;">
+  <span id="toast-message"></span>
+</div>
     <form name="form" id="form" method="get" action="index.php">
     <div  id="page-container" class="page-container">
     <a href="#top">    
@@ -96,7 +99,7 @@ $pdo = null;?>
         <select name='nOF' id='nOF' onchange='this.form.submit();'>
         <?php for ($i = 0; $i <=6; $i++): ?>
 
-            <option <?=(isset($query['nOF'])&&($i == $query['nOF'])||((!isset($query['nOF']))&&($i==1))) ? " selected " : ""?> value=<?=$i?>>
+            <option <?=(isset($query['nOF'])&&($i == $query['nOF'])||((!isset($query['nOF'])&&(!isset($query['nOFoB'])||$query['nOFoB']==0))&&($i==1))) ? " selected " : ""?> value=<?=$i?>>
             <?=$i?> formation<?=($i!=1)?"s":""?> from this book 
             </option>
         <?php endfor ?>
@@ -367,21 +370,21 @@ if (isset($formation["boxes"])) {
     <?php } elseif ($alliedFormationEval) { ?>
     <div class="Formation">
         <div class='Formation'>
-            <?=generateDroppdownHTML($formation["currentFormation"] . "Book", $formation["currentFormation"] . "Book",  $formation["books"],false)?>
-            <?=generateDroppdownHTML($formation["currentFormation"], $formation["currentFormation"],  $formation["thisFormationList"],false,"Formation")?>
+            <?=generateDroppdownHTML($formation["currentFormation"] . "Book", $formation["currentFormation"] . "Book",  $formation["books"],true)?>
+            <?=generateDroppdownHTML($formation["currentFormation"], $formation["currentFormation"],  $formation["thisFormationList"]??[],true,"Formation")?>
             <?php if ( $formationNr == $nrOfFormationsInForce +$query['nOFoB']): ?>
         <button type="button" class="addFormButton" onclick="decreaseNOF('<?=($query['nOFoB']>0)?'nOFoB':'nOF'?>')"><img src="img/clear.svg" alt="Remove this formation from force"></button>
     <?php endif ?>
             <div class='grid'>
 
-                <?= generateFormationButtonsHTML($formation["thisFormationList"], $formation["BookTitle"], $formation["thisNation"], $formation["currentFormation"], isset($currentPlatoon)?$currentPlatoon:"", isset($currentUnit)?$currentUnit:"", $insignia)?>
+                <?= generateFormationButtonsHTML($formation["thisFormationList"]??[], $formation["BookTitle"]??"", $formation["thisNation"], $formation["currentFormation"], isset($currentPlatoon)?$currentPlatoon:"", isset($currentUnit)?$currentUnit:"", $insignia)?>
             </div>
         </div>
     </div>
     <?php } elseif ($alliedBooksEval) { ?>
 
     <div class="Formation">
-        <?=generateDroppdownHTML($formation["currentFormation"] . "Book", $formation["currentFormation"] . "Book",  $formation["books"],false,"Select Allied Book")?>
+        <?=generateDroppdownHTML($formation["currentFormation"] . "Book", $formation["currentFormation"] . "Book",  $formation["books"],true,"Select Allied Book")?>
         <?php if ( $formationNr == $nrOfFormationsInForce +$query['nOFoB']): ?>
         <button type="button" class="addFormButton" onclick="decreaseNOF('<?=($query['nOFoB']>0)?'nOFoB':'nOF'?>')"><img src="img/clear.svg" alt="Remove this formation from force"></button>
     <?php endif ?>

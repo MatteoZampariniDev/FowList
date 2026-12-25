@@ -17,6 +17,7 @@ function queryToItems($query, $conn) {
 
 $data = json_decode(file_get_contents("php://input"), true)??[];
 $codes = $data['codes']??false;
+$query["pd"] = $data["pd"] ?? ""; // sqlServerinfo.php picks the database from it
 
 if ($codes) {
     include_once "sqlServerinfo.php";
