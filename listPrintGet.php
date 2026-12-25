@@ -9,7 +9,9 @@ include "cssVersion.php";
 //---- session varibale creation from GET
 
 $parts = parse_url($_SERVER['REQUEST_URI']);
+$parts['query'] = $parts['query'] ?? '';
 parse_str($parts['query'], $query);
+$query = array_filter($query, 'is_string'); // links only carry plain values, arrays come from hand-made URLs
 $backQuery = "";
 if (isset($_SESSION['loadedListName'])) {
     $loadedListName = $_SESSION['loadedListName'];
@@ -64,7 +66,7 @@ if (empty($_SESSION["images"])) {
 } else {
     $images = $_SESSION["images"];
 }
-$_SESSION=[];
+$_SESSION = array_intersect_key($_SESSION, array_flip(['user_id','username','csrf','dpPresets']));
 if (isset($loadedListName)) {
     $_SESSION['loadedListName'] = $loadedListName;
 }
@@ -78,25 +80,43 @@ $linkQuery ="";
 
 foreach($query as $key => $queryRow) {;
     if ($key !== "cost"&&!empty($queryRow)) {
-        $_SESSION[$key]= (($key == "latestSelectID")? "": $queryRow);
-        $linkQuery .= ($key !== 'lsID') ? "&" . $key . "=" . $queryRow : "";
+        if ($key === 'loadedListName') {
+            $_SESSION[$key] = $queryRow;
+        }
+        $linkQuery .= ($key !== 'lsID') ? "&" . urlencode($key) . "=" . urlencode($queryRow) : "";
         $backQuery .= "&" . $key . "=" . (($key == "latestSelectID")? "": $queryRow);
     }
 }
 
-if ($_GET['cost'] != "") {
+$query['ntn'] = isset($query['ntn']) ? htmlspecialchars($query['ntn'], ENT_QUOTES, 'UTF-8') : null;
+
+$boxCost = [];
+$FormationCost = [];
+$listCost = 0;
+$costArrayStrig = "";
+if (!empty($_GET['cost']) && is_string($_GET['cost'])) {
     $encodedData = $_GET['cost'];
-    $costArrayStrig = "&cost=" . $encodedData;
+    $costArrayStrig = "&cost=" . urlencode($encodedData);
     // Decode the encoded data
-    $decodedData = gzinflate(base64_decode(strtr($encodedData, '-_', '+/')));
+    $decodedData = @gzinflate(base64_decode(strtr($encodedData, '-_', '+/')));
 
     // Unserialize the data back into an associative array
-    $dataToTransfer = unserialize($decodedData);
+    $dataToTransfer = $decodedData === false ? [] : @unserialize($decodedData, ['allowed_classes' => false]);
+    if (!is_array($dataToTransfer)) {
+        $dataToTransfer = [];
+    }
+    // the totals are printed as they are, so only numbers may pass
+    array_walk_recursive($dataToTransfer, function (&$value) {
+        if ($value !== null && !is_numeric($value)) {
+            $value = 0;
+        }
+    });
 
     // Now you can work with $dataToTransfer['bCt'], $dataToTransfer['fCt'], and $dataToTransfer['lCt'] as needed
     $boxCost = $dataToTransfer['bCt']??[];
     $FormationCost = $dataToTransfer['fCt']??[];
     $listCost = $dataToTransfer['lCt']??0;
+}
 
     foreach($query as $key => $row) {
         for ($i = 0; $i<= 20; $i++) {
@@ -105,7 +125,6 @@ if ($_GET['cost'] != "") {
             }            
         }
     }
-}
 $bookSelected = FALSE;
 
 
@@ -124,7 +143,7 @@ foreach ($dpVersions as $key => $value) {
     }
 }
 
-$setDpVersion = $setDpVersion==""?$latestdp:$setDpVersion;
+$setDpVersion = (int)($setDpVersion==""?$latestdp:$setDpVersion);
 
 $platoonOptiondpArray =  [];
 $platoonConfigdpArray = [];
@@ -194,12 +213,13 @@ if ($bookSelected && !empty($bookTitle)) {
     $SupporboxNrs =[];
     $combinedSupportDB =[];
     $sqlTempSupportStatement = "";
+    $maxSupportBoxNr = 0;
     foreach ($Support_DB as $key => $value) {
         $combinedSupportDB[] = $value;
         $box_type = $value["box_type"];
         $box_nr = $value["box_nr"];
         if (!empty($value["platoon"])&&!strpos($sqlTempSupportStatement,$value["platoon"])) {
-            $sqlTempSupportStatement .= (($key != 0)?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
+            $sqlTempSupportStatement .= (($sqlTempSupportStatement != "")?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
         }
         //
         $foundit =false;
@@ -209,7 +229,6 @@ if ($bookSelected && !empty($bookTitle)) {
                 break;
             }
         }
-        $maxSupportBoxNr = 0;
         if ((!$foundit)&&($value["ogBoxNrs"]!=null)) {
             $SupporboxNrs[]  = ["box_type" => $box_type,"box_nr" => $box_nr];
             if ($box_nr>=$maxSupportBoxNr) {
@@ -340,7 +359,7 @@ $distinguishingAdditions = ["(A3+)","(A4+)","(A5+)","(A6)","(IT)","(L)","(para)"
     <?php
     // Menu
     if (isset($query['F1'])) {
-        $firstFormationTitle = $query['F1'];
+        $firstFormationTitle = htmlspecialchars($query['F1'], ENT_QUOTES, 'UTF-8');
     } else {
         $firstFormationTitle = "No formation";
     }
@@ -388,7 +407,7 @@ $distinguishingAdditions = ["(A3+)","(A4+)","(A5+)","(A6)","(IT)","(L)","(para)"
                 Using Book Points
             <?php endif ?>
             <?php if (!empty($query['loadedListName'])) :?>
-                | List Name:<span id="listName"><?=$query['loadedListName']?></span>
+                | List Name:<span id="listName"><?=htmlspecialchars($query['loadedListName'], ENT_QUOTES, 'UTF-8')?></span>
             <?php endif ?>
         </div>
 
@@ -399,8 +418,8 @@ $distinguishingAdditions = ["(A3+)","(A4+)","(A5+)","(A6)","(IT)","(L)","(para)"
 //  ------------------- Formation --------------------
 // ---------------------------------------------------
 if ($bookSelected) { //   Formation
-    $nrOfFormationsInForce = ($query['nOF']??0)+($query['nOFoB']??0);
-    $formationsContainer = array_fill(1, ($query['nOF']??0)+($query['nOFoB']??0),[]);
+    $nrOfFormationsInForce = max(0, min(50, (int)($query['nOF']??0)+(int)($query['nOFoB']??0)));
+    $formationsContainer = array_fill(1, $nrOfFormationsInForce,[]);
     $formationTitle=[];
     $formationCardTitle=[];
     $formationCardNote=[];
@@ -422,18 +441,19 @@ if ($bookSelected) { //   Formation
 
         $currentFormation = "F" . $formationNr;
         $currentFormationCode = $query[$currentFormation] ??"";
+        $currentFormationSql = $conn->real_escape_string($currentFormationCode);
         $formationsContainer[$formationNr]["FormationCode"] = $query[$currentFormation] ??"";
 
         if (isset($query[$currentFormation])) {
         $Formations = $conn->query(
             "SELECT  * 
              FROM    formations 
-             WHERE   formations.code = '{$currentFormationCode}'");  
+             WHERE   formations.code = '{$currentFormationSql}'");  
 
         $platoonConfigQuery= $conn->query(
             "SELECT  *
             FROM    platoonConfigDB
-            WHERE formation = '{$currentFormationCode}'");
+            WHERE formation = '{$currentFormationSql}'");
         $platoonConfig =[];
         if ($platoonConfigQuery->num_rows > 0) {
             while ($row = $platoonConfigQuery->fetch_assoc()) {
@@ -449,11 +469,11 @@ if ($bookSelected) { //   Formation
         $Formation_DBSql = $conn->query(
     "SELECT  * 
             FROM    formation_DB 
-            WHERE   formation LIKE '%{$currentFormationCode}%'");
+            WHERE   formation LIKE '%{$currentFormationSql}%'");
         foreach ($Formation_DBSql as $key => $value) {
             $Formation_DB[] = $value;
             if (!empty($value["platoon"])&&!strpos($sqlTempStatement,$value["platoon"])) {
-                $sqlTempStatement .= (($key != 0)?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
+                $sqlTempStatement .= (($sqlTempStatement != "")?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
             }
         }
 
@@ -473,7 +493,7 @@ if ($bookSelected) { //   Formation
                             platoonNation
                     FROM    cmdCardAddToBox  
                     WHERE   Book LIKE '%" . $ccBookTitle . "%'
-                    AND     formation LIKE '%{$query[$currentFormation]}%'");
+                    AND     formation LIKE '%{$currentFormationSql}%'");
         }
 
         if ($Formation_DBSql->num_rows > 0) {
@@ -501,7 +521,7 @@ if ($bookSelected) { //   Formation
                 ON cmdCardCost.Book = cmdCardsText.Book AND cmdCardCost.card = cmdCardsText.card 
             ON cmdCardCost.Book = cmdCardFormationMod.Book AND cmdCardCost.card = cmdCardFormationMod.card 
         WHERE   cmdCardsText.Book LIKE '%" . $ccBookTitle . "%'
-        AND     cmdCardFormationMod.formation LIKE '%" . $query[$currentFormation] . "%'");  
+        AND     cmdCardFormationMod.formation LIKE '%" . $currentFormationSql . "%'");  
         }
 
     if ($Formation_DBSql->num_rows > 0) {
@@ -568,7 +588,7 @@ if ($bookSelected) { //   Formation
             $tempArr = array_unique(array_column($platoonConfig, 'shortID'));
             $platoonConfig = array_intersect_key($platoonConfig,$tempArr);    
         }
-        $platoonSoftStats= $conn->query(
+        $platoonSoftStats= empty($sqlTempStatement)?[]:$conn->query(
             "SELECT  * 
                     FROM    platoonsStats
                     WHERE {$sqlTempStatement}");
@@ -610,7 +630,7 @@ if (!isset($formationCardTitle[$formationNr])) {
         </div>
             <div class='Points'>
                 <div class='Points1'>
-                    <?=$FormationCost[$formationNr]?> points 
+                    <?=$FormationCost[$formationNr]??0?> points 
                 </div>
             </div> 
     </div>
@@ -726,7 +746,7 @@ if (!isset($formationCardTitle[$formationNr])) {
                         ["keyword" =>  $platoonSoftStatsArray[$row["platoon"]]["Keywords"] . "|" . (isset($platoonCardMod[$platoonIndex]["addKeyword"])? $platoonCardMod[$platoonIndex]["addKeyword"]:"")]))
                 ."'>
                     <div>
-                        " . $boxCost[$formationNr][$currentBoxNr] . " points
+                        " . ($boxCost[$formationNr][$currentBoxNr]??0) . " points
                     </div>
                 </div>";
                 $formationsContainer[$formationNr][$currentBoxInFormation] .= "</div>";
@@ -855,12 +875,12 @@ if ($bookSelected && $bookTitle !="") { // ----------- support
                 }
             }
             if (!empty($value["platoon"])&&!strpos($sqlTempSupportStatement,$value["platoon"])) {
-                $sqlTempSupportStatement .= (($key != 0)?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
+                $sqlTempSupportStatement .= (($sqlTempSupportStatement != "")?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
             }
         }
         mysqli_data_seek($cardPlatoon ,0);
     }
-    $platoonSoftStats= $conn->query(
+    $platoonSoftStats= empty($sqlTempSupportStatement)?[]:$conn->query(
         "SELECT  * 
                 FROM    platoonsStats
                 WHERE {$sqlTempSupportStatement}");
@@ -988,7 +1008,7 @@ if ($bookSelected && $bookTitle !="") { // ----------- support
                         ["keyword" =>  $platoonSoftStatsArray[$row["platoon"]]["Keywords"] . (isset($platoonCardMod[$platoonIndex]["addKeyword"])? $platoonCardMod[$platoonIndex]["addKeyword"]:"")]))
                 ."'>
                     <div>
-                        " . $boxCost[$formationNr][$currentBoxNr] . " points
+                        " . ($boxCost[$formationNr][$currentBoxNr]??0) . " points
                     </div>
                 </div>";
 
@@ -1035,7 +1055,7 @@ if ((isset($BBSupport_DB)&&$BBSupport_DB->num_rows > 0)&&$bbEval) { //  BB suppo
     
     $currentFormation="BlackBox";
 
-    $formationCardTitle[$formationNr] = $formationCardTitle[1];
+    $formationCardTitle[$formationNr] = $formationCardTitle[1]??"";
     $BBSupport_DBUsed = [];
     $sqlTempStatement ="";
     $sqlStatsTempStatement = "";
@@ -1269,9 +1289,9 @@ $cardPlatoonIndex = 0;
 //----------------------------------------------
             foreach ($cardSupport as $value) {
                 if ($row["platoon"] == $value["platoon"]) {
-                    if ((str_contains($row["cardNr"], $value["cardNr"])&&
-                    !isset($platoonsInForce[$platoonIndex]["title"]))||
-                    $value["cardNr"] == $row["addCard"]) {
+                    if ($value["cardNr"] == ($row["addCard"]??null)||
+                    ((!isset($row["cardNr"])||strpos($row["cardNr"], (string)$value["cardNr"]) !== false)&&
+                    !isset($platoonsInForce[$platoonIndex]["title"]))) {
                         $platoonsInForce[$platoonIndex]["title"] = $value["title"];
                         $row["configChange"] = $value["configChange"];
                         $row["optionChange"] = $value["optionChange"];
@@ -1286,11 +1306,12 @@ $cardPlatoonIndex = 0;
                 <div class='boxType'>
             {$row["box_type"]}
                         <span class='code'>
-                        " . ((!is_numeric(strpos($row["platoon"],"CP")))?$row["platoon"]:"") . " 
+                        " . ((!is_numeric(strpos($row["platoon"],"CP")))?htmlspecialchars($row["platoon"]??"", ENT_QUOTES, 'UTF-8'):"") . " 
                         </span>                    
                 </div>";
             $platoonsInForce[$platoonIndex]["code"] = $row["platoon"];
             $platoonsInForce[$platoonIndex]["platoonIndex"] = $platoonIndex;
+            $platoonSql = $conn->real_escape_string($row["platoon"]??"");
             $platoonConfig = $conn->query(
                 "SELECT  platoonConfig.*,unitT.unitType
                 FROM    platoonConfig
@@ -1299,12 +1320,12 @@ $cardPlatoonIndex = 0;
                                 AS
                                 unitT
                         ON unitT.platoon = platoonConfig.platoon
-                WHERE platoonConfig.platoon = '{$row["platoon"]}'");
+                WHERE platoonConfig.platoon = '{$platoonSql}'");
 
             $platoonSoftStats= $conn->query(
         "SELECT  * 
                 FROM    platoonsStats
-                WHERE   code = '{$row["platoon"]}'");
+                WHERE   code = '{$platoonSql}'");
         $platoonSoftStatsArray = [];
         foreach ($platoonSoftStats as $key => $value) {
             if (!in_array($value, $platoonSoftStatsTotal)) {
@@ -1394,7 +1415,7 @@ $cardPlatoonIndex = 0;
             foreach ($forceCards as $key5 => $row5) {
                 if ((str_replace("'", "", $row5["card"]) == $row )||($row5["card"] == $row )||($row5["code"] == $row )) {
                     if (!$row5["limited"]) {
-                        for ($i=0; $i < $query[$row5["code"]]; $i++) { 
+                        for ($i=0; $i < min(50, (int)($query[$row5["code"]]??1)); $i++) { 
                             $row5["thisCost"] = $row5["cost"];
                             array_push($CardsInList,$row5);
                         }

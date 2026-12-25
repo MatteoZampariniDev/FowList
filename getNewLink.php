@@ -9,7 +9,7 @@ include "process.php";
 ob_end_clean();
 
 // After processing, build the new URL you want to redirect to
-$loadedListName = isset($query["loadedListName"]) ? $query["loadedListName"] : "";
+$loadedListName = isset($query["loadedListName"]) ? urlencode((string)$query["loadedListName"]) : "";
 
 // Build the new URL with the necessary query parameters
 $newUrl = "listPrintGet.php?$linkQuery&loadedListName=$loadedListName$costArrayStrig";
