@@ -8,7 +8,20 @@ if (!isset($_SESSION['is_logged_in']) || $_SESSION['is_logged_in'] !== true) {
     exit;
 }
 
+$dbName = $_GET['db'] ?? '';
+if (!in_array($dbName, $_SESSION['allowed_databases'] ?? [], true)) {
+    header('Content-Type: text/plain', true, 403);
+    echo "Access denied.";
+    exit;
+}
+
 require "db.php";
+
+if (!$db->select_db($dbName)) {
+    header('Content-Type: text/plain', true, 500);
+    echo "Failed to select database.";
+    exit;
+}
 
 $table  = $_GET['table'] ?? '';
 $column = $_GET['column'] ?? '';

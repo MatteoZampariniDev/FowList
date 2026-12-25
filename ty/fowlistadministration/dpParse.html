@@ -277,13 +277,11 @@
 
             function appendRow(nation, unit, code, option, points) {
                 const row = document.createElement('tr');
-                row.innerHTML = `
-                    <td>${nation}</td>
-                    <td>${unit}</td>
-                    <td>${code}</td>
-                    <td>${option}</td>
-                    <td>${points}</td>
-                `;
+                [nation, unit, code, option, points].forEach((value) => {
+                    const td = document.createElement('td');
+                    td.textContent = value;
+                    row.appendChild(td);
+                });
                 tbody.appendChild(row);
             }
 

@@ -7,6 +7,7 @@ let currentFieldNames = [];
 let isProgrammaticDelete = false;
 let isAutoIdUpdate = false;
 let changedRowsQueue = new Set();
+let renamedKeys = new Map(); // ny primärnyckel -> nyckeln som raden fortfarande har i databasen
 let saveTimeout = null;
 let isUpdatingLiveValues = false; // Hindrar oändliga loopar
 let activeSuggestionIndex = -1;
@@ -58,7 +59,10 @@ async function loadTables() {
     .forEach((t) => {
       const button = document.createElement("button");
       button.className = `table-button type-${t.table_type}`;
-      button.innerHTML = `<div class="table-name">${t.icon} ${t.display_name}</div>`;
+      const nameDiv = document.createElement("div");
+      nameDiv.className = "table-name";
+      nameDiv.textContent = `${t.icon ?? ''} ${t.display_name}`;
+      button.appendChild(nameDiv);
 
       button.onclick = () => {
         loadTable(t);
@@ -166,6 +170,25 @@ function buildSpreadsheetColumns(schemaColumns) {
   return columns;
 }
 
+// Bara <img>-taggar med ofarliga attribut får passera som HTML
+const SAFE_IMG_HTML = /^(<img(\s+(src|style|title|alt|width|height|class)=("[^"<>]*"|'[^'<>]*'))+\s*\/?>\s*)+$/i;
+
+function imageCellHtml(rawValue) {
+    const cleanValue = rawValue ? String(rawValue).trim() : '';
+    if (!cleanValue || cleanValue === '0' || cleanValue === 'null') return '';
+    if (SAFE_IMG_HTML.test(cleanValue)) return rawValue; // redan konverterad <img>-tagg, lämna oförändrad
+
+    // NYTT: pipe-separerade bildkoder → flera <img>-taggar, precis som loadTable()
+    return cleanValue.split('|', 13)
+        .map(eachValue => eachValue.trim())
+        .filter(Boolean)
+        .map(eachValue => eachValue.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'))
+        .map(eachValue =>
+            `<img src="../img/${eachValue}.svg" style="height: 25px; object-fit: contain; margin: 0 auto;" title="${eachValue}">`
+        )
+        .join('');
+}
+
 function applyContentTransformsToRows(activeWorksheet, rowYs) {
     if (!currentSchema || !currentSchema.columns) return;
 
@@ -176,24 +199,8 @@ function applyContentTransformsToRows(activeWorksheet, rowYs) {
 
             if (col.editor === 'image') {
                 const rawValue = activeWorksheet.getValueFromCoords(x, y);
-                const cleanValue = rawValue ? String(rawValue).trim() : '';
-
-                let newValue;
-                if (cleanValue && cleanValue !== '0' && cleanValue !== 'null'
-                    && !cleanValue.startsWith('<img')) {
-                    // NYTT: pipe-separerade bildkoder → flera <img>-taggar, precis som loadTable()
-                    newValue = cleanValue.split('|', 13)
-                        .map(eachValue => eachValue.trim())
-                        .filter(Boolean)
-                        .map(eachValue =>
-                            `<img src="../img/${eachValue}.svg" style="height: 25px; object-fit: contain; margin: 0 auto;" title="${eachValue}">`
-                        )
-                        .join('');
-                } else if (!cleanValue || cleanValue === '0' || cleanValue === 'null') {
-                    newValue = '';
-                } else {
-                    return; // redan konverterad <img>-tagg, lämna oförändrad
-                }
+                const newValue = imageCellHtml(rawValue);
+                if (newValue === rawValue) return;
 
                 isUpdatingLiveValues = true;
                 activeWorksheet.setValueFromCoords(x, y, newValue, true);
@@ -209,6 +216,7 @@ async function loadTable(tableMeta) {
 
     currentTableMeta = tableMeta;
     currentTable = tableMeta.table_name;
+    renamedKeys.clear();
     await loadGeneratorConfigs(currentTable);
     renderGeneratorToolbarButtons();
     updateGeneratorToolbarVisibility(); // NYTT
@@ -345,7 +353,7 @@ async function loadTable(tableMeta) {
 
                   if (confirm(`Vill du fysiskt skapa/modifiera kolumnen "${targetColumn}" i MySQL-tabellen "${targetTable}"?`)) {
                       // 2. Anropa ditt nya PHP-case
-                      api(`api/table.php?action=sync_column&table=${targetTable}&column=${targetColumn}`)
+                      api(`api/table.php?action=sync_column&table=${targetTable}&column=${targetColumn}`, { method: 'POST' })
                       .then(result => {
                           if (result && result.success) {
                               alert(result.message);
@@ -501,6 +509,9 @@ async function loadTable(tableMeta) {
                 if (record.y !== undefined) {
                     affectedRows.add(parseInt(record.y));
                 }
+                if (currentFieldNames[record.x] === (currentSchema.primaryKey || "id")) {
+                    rememberRename(record.value ?? record.newValue, instance.getValueFromCoords(record.x, record.y));
+                }
             });
         } 
         // Vissa builds sparar radindex direkt i roten av historikobjektet
@@ -508,15 +519,9 @@ async function loadTable(tableMeta) {
             affectedRows.add(parseInt(historyRecord.y));
         }
 
-        // Kör din befintliga spara-funktion för varje rad som påverkades av ångringen
-        for (const rowIndex of affectedRows) {
-            console.log(`Sparar om rad ${rowIndex} efter Ctrl + Z`);
-            
-            // Kalla på din existerande spara-funktion (t.ex. saveRowByIndex eller saveRow)
-            if (typeof saveRowByIndex === 'function') {
-                await saveRowByIndex(rowIndex);
-            }
-        }
+        // onchange körs inte vid ångring; spara via batchen, som skickar den gamla nyckeln (__oldPk)
+        affectedRows.forEach(rowIndex => changedRowsQueue.add(rowIndex));
+        await triggerBatchSave();
     },
     oninsertrow: function (instance, row) {
         // Logic for handling row insertion
@@ -526,7 +531,7 @@ async function loadTable(tableMeta) {
 
           row.forEach(async (eachRow) => {
             // get next autoId value from backend and set it in the new row
-            api(`api/table.php?action=nextAutoId&table=${currentTable}`).then(result => {
+            api(`api/table.php?action=nextAutoId&table=${currentTable}`, { method: 'POST' }).then(result => {
               if (result.success) {
                 const autoId = result.autoId || result.autonr || result.id;
                 const pkColumnIndex = currentSchema.columns.findIndex(col => col.field === currentSchema.primaryKey);
@@ -706,7 +711,7 @@ async function loadTable(tableMeta) {
             console.error("Nätverksfel vid sparande av kolumnordning:", err);
         });
     },
-    onchange: function(instance, cell, x, y, value) {
+    onchange: function(instance, cell, x, y, value, oldValue) {
         if (currentTableMeta.table_type !== "editable") return;
         // Om vi just nu injicerar värden från servern, gör absolut ingenting!
         if (isUpdatingLiveValues) return; 
@@ -714,6 +719,10 @@ async function loadTable(tableMeta) {
         
         // 1. Lägg till radindexet i vår spar-kö
         changedRowsQueue.add(parseInt(y));
+
+        if (currentFieldNames[x] === (currentSchema.primaryKey || "id")) {
+            rememberRename(oldValue, value);
+        }
 
         // 2. Visa din nya statusruta (Se Del 2 nedan)
         showSyncStatus('saving', 'Saving changes...');
@@ -1916,6 +1925,17 @@ async function saveRowByIndex(rowIndex) {
   
 }
 
+// Byte av primärnyckel: kom ihåg den gamla så att raden döps om i stället för att kopieras
+function rememberRename(oldKey, newKey) {
+    newKey = String(newKey ?? '');
+    const typedOver = String(oldKey ?? '');
+    const savedKey = renamedKeys.get(typedOver) ?? typedOver;
+    renamedKeys.delete(typedOver);
+    if (![savedKey, newKey].some(key => key === '' || key === '0') && savedKey !== newKey) {
+        renamedKeys.set(newKey, savedKey);
+    }
+}
+
 async function triggerBatchSave() {
     if (changedRowsQueue.size === 0) return;
 
@@ -1924,6 +1944,10 @@ async function triggerBatchSave() {
     changedRowsQueue.clear(); // Töm kön direkt så vi inte dubbelsparar vid nätverksfel
 
     const batchData = [];
+    const pkField = currentSchema.primaryKey || "id";
+    const restoreRenames = () => batchData.forEach((row) => {
+        if (row.__oldPk !== undefined) renamedKeys.set(String(row[pkField]), row.__oldPk);
+    });
 
     
     // Hämta det aktiva kalkylbladet (synkat med din arraystruktur)
@@ -1940,6 +1964,11 @@ async function triggerBatchSave() {
                     rowObj[col.field] = rowObj[col.field].split(';').join(col.separator_char || '|');
                 }
             });
+            const newKey = String(rowObj[pkField]);
+            if (renamedKeys.has(newKey)) {
+                rowObj.__oldPk = renamedKeys.get(newKey);
+                renamedKeys.delete(newKey);
+            }
             batchData.push(rowObj);
         }
     });
@@ -1986,7 +2015,9 @@ async function triggerBatchSave() {
                     Object.keys(freshRowValues).forEach((fieldName) => {
                         const x = currentFieldNames.indexOf(fieldName);
                         if (x !== -1) {
-                            activeWorksheet.setValueFromCoords(x, y, freshRowValues[fieldName], true);
+                            // Bildkolumnen renderas som HTML: konvertera före skrivningen, inte efter
+                            const freshValue = freshRowValues[fieldName];
+                            activeWorksheet.setValueFromCoords(x, y, currentSchema.columns[x].editor === 'image' ? imageCellHtml(freshValue) : freshValue, true);
                         }
                     });
                     updatedRowYs.push(y);
@@ -2007,9 +2038,11 @@ async function triggerBatchSave() {
             }
 
         } else {
+            restoreRenames();
             showSyncStatus('error', 'Save failed: ' + (result ? result.error : 'Unknown error'));
         }
     } catch (err) {
+        restoreRenames();
         console.error("Nätverksfel vid batch-save:", err);
         showSyncStatus('error', 'Network error at batch save.');
     }
@@ -2317,7 +2350,7 @@ async function rebuildTable() {
     return;
   }
 
-  const result = await api(`api/rebuild.php?table=${currentTable}`);
+  const result = await api(`api/rebuild.php?table=${currentTable}`, { method: "POST" });
 
   if (result.success) {
     alert("Rebuild complete");
@@ -2328,12 +2361,12 @@ async function rebuildTable() {
 }
 
 async function syncSchema() {
-  const res = await fetch("api/syncSchema.php");
+  const res = await fetch("api/syncSchema.php", { method: "POST" });
   const data = await res.json();
   alert(`Added ${data.tables} tables and ${data.columns} columns`);
 }
 async function rebuildCalculatedTables() {
-  const res = await fetch("api/rebuild.php");
+  const res = await fetch("api/rebuild.php", { method: "POST" });
   const data = await res.json();
   alert(`rebuilt ${data.results} tables`);
 }
@@ -2480,7 +2513,7 @@ async function runSmartSidebarComparison() {
 
     try {
         // Vi anropar det nya smarta caset i din backend och skickar bara med tabell och kolumn!
-        const response = await fetch(`api/compareColumns.php?action=smart_compare&table=${srcTable}&column=${srcCol}`);
+        const response = await fetch(`api/compareColumns.php?action=smart_compare&table=${srcTable}&column=${srcCol}&db=${encodeURIComponent(currentDatabase)}`);
         const text = await response.text();
         resultBox.value = text;
     } catch (err) {

@@ -14,7 +14,12 @@ async function loadValidation() {
             { 
                 title: "Row", 
                 field: "row", 
-                formatter: cell => JSON.stringify(cell.getValue()) 
+                formatter: cell => {
+                    // En returnerad sträng tolkas som HTML av Tabulator
+                    const span = document.createElement("span");
+                    span.textContent = JSON.stringify(cell.getValue());
+                    return span;
+                }
             }
         ]
     });

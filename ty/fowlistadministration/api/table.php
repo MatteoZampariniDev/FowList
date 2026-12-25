@@ -38,6 +38,8 @@ if (!$db->select_db($targetDatabase)) {
     exit;
 }
 
+header('Content-Type: application/json');
+
 // Convert PHP errors/warnings to exceptions so we return JSON on failure
 ini_set('display_errors', 0);
 error_reporting(E_ALL);
@@ -140,6 +142,38 @@ if (!$table) {
 
 validateTable($db, $table);
 
+// Samma regel som i getData och index.php: användare 5 är admin
+if (!in_array($_SESSION['user_id'] ?? null, [5]) && !($table === 'admin_tables' && $action === 'data')) {
+    $stmt = $db->prepare("SELECT 1 FROM admin_tables WHERE table_name = ? AND access = 1");
+    $stmt->bind_param('s', $table);
+    $stmt->execute();
+    $hasAccess = (bool)$stmt->get_result()->fetch_assoc();
+    $isAdminTable = stripos($table, 'admin_') === 0;
+
+    // Generatorerna i admin.js läser sin lookup_table (action=data) även när access inte är 1
+    if (!$hasAccess && !$isAdminTable && $action === 'data') {
+        $stmt = false;
+        try { $stmt = $db->prepare("SELECT 1 FROM admin_generators WHERE lookup_table = ? LIMIT 1"); } catch (mysqli_sql_exception $e) {} // no such column: no lookup tables, deny
+        if ($stmt) {
+            $stmt->bind_param('s', $table);
+            $stmt->execute();
+            $hasAccess = (bool)$stmt->get_result()->fetch_assoc();
+        }
+    }
+    if (!$hasAccess) {
+        jsonError('Invalid table');
+    }
+    if ($isAdminTable && !in_array($action, ['schema', 'data', 'dropdown_options', 'generators'], true)) {
+        jsonError('Access denied');
+    }
+}
+
+// Dessa ändrar databasen utan body; GET från en extern länk skickar med sessionens Lax-cookie
+if (in_array($action, ['sync_column', 'nextAutoId'], true) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+    http_response_code(405);
+    jsonError('POST required');
+}
+
 
 try {
     switch ($action) {
@@ -228,6 +262,21 @@ function upload_svg() {
         exit;
     }
 
+    // Skript körs när filen öppnas direkt. Kontrollera det parsade trädet, och DTD:n som kan gömma markup utanför det
+    $doc = dom_import_simplexml($xml)->ownerDocument;
+    $hasScript = (bool)preg_match('/<!(ATTLIST|ENTITY(?!\s+[\w:.\-]+\s+("[^"<&%]*"|\'[^\'<&%]*\')\s*>))/', $doc->doctype->internalSubset ?? '');
+    foreach ((new DOMXPath($doc))->query('//* | //@* | //processing-instruction()') as $node) {
+        if (preg_match('/^(script|foreignObject|iframe|embed|object|xml-stylesheet|on[a-z]+)$/i', $node->localName ?? $node->nodeName)
+            || ($node instanceof DOMAttr && stripos(preg_replace('/[\x00-\x20]+/', '', $node->value), 'javascript:') !== false)) {
+            $hasScript = true;
+            break;
+        }
+    }
+    if ($hasScript) {
+        echo json_encode(['success' => false, 'error' => 'SVG-filen innehåller skript.']);
+        exit;
+    }
+
     // 4. Sök efter inbäddade rasterbilder — <image>-taggar och data: base64-blobs
     $xmlStr = $content;
     $forbiddenPatterns = [
@@ -245,7 +294,7 @@ function upload_svg() {
 
     // 5. Filnamnet skickas från JS (redan sanerat)
     $filename = $_POST['filename'] ?? '';
-    if (!$filename || !preg_match('/^[a-zA-Z0-9_\-]+$/', $filename)) {
+    if (!$filename || !preg_match('/^[a-zA-Z0-9_\-]+( [a-zA-Z0-9_\-]+)*$/', $filename)) {
         echo json_encode(['success' => false, 'error' => 'Ogiltigt eller saknat filnamn.']);
         exit;
     }
@@ -893,6 +942,9 @@ function insertRow($db, $table) {
         }
     }
 
+    // Nycklarna blir kolumnnamn i SQL: behåll bara riktiga kolumner
+    $data = array_intersect_key($data, $columnTypes);
+
     if (count($data) === 0 && $isAutoIncrement) {
         $sql = "INSERT INTO `{$table}` () VALUES ()";
         $db->query($sql);
@@ -973,6 +1025,7 @@ function batchSaveRows($db, $table) {
     try {
         // 2. Loop through each submitted row payload
         foreach ($rader as $data) {
+            $oldId = $data['__oldPk'] ?? null; // sätts av admin.js när primärnyckeln har bytts
             
             // 3. Clean out virtual fields AND convert empty numeric cells to 0
             foreach ($data as $key => $value) {
@@ -1012,17 +1065,20 @@ function batchSaveRows($db, $table) {
             $id = $data[$primaryKey] ?? null;
             $rowExists = false;
 
-            // 4. Check if the row exists
-            if ($id !== null && $id !== '' && $id !== 0 && !str_starts_with((string)$id, 'new-')) {
+            // 4. Check if the row exists (a renamed row is still stored under its old key)
+            if ($id !== null && $id !== '' && $id !== 0 && strpos((string)$id, 'new-') !== 0) {
                 $sql = "SELECT 1 FROM `{$table}` WHERE `{$primaryKey}` = ?";
-                $stmt = $db->prepare($sql);
-                $stmt->bind_param('s', $id);
-                $stmt->execute();
-                $stmt->store_result();
-                if ($stmt->num_rows > 0) {
-                    $rowExists = true;
+                foreach ($oldId === null ? [$id] : [$oldId, $id] as $lookupId) {
+                    $stmt = $db->prepare($sql);
+                    $stmt->bind_param('s', $lookupId);
+                    $stmt->execute();
+                    $stmt->store_result();
+                    if ($stmt->num_rows > 0) {
+                        $rowExists = true;
+                    }
+                    $stmt->close();
+                    if ($rowExists) break;
                 }
-                $stmt->close();
             }
 
             // 5. Execute processing pipeline
@@ -1040,7 +1096,7 @@ function batchSaveRows($db, $table) {
                     $values[] = $val;
                 }
                 $types .= 's';
-                $values[] = $id;
+                $values[] = $lookupId;
 
                 $sql = "UPDATE `{$table}` SET " . implode(', ', $updateFields) . " WHERE `{$primaryKey}` = ?";
                 $stmt = $db->prepare($sql);
@@ -1210,6 +1266,13 @@ function rangeUpdate($db, $table)
     $failed = 0;
     $errors = [];
 
+    // Nycklarna blir kolumnnamn i SQL: behåll bara riktiga kolumner
+    $validColumns = [];
+    $colsRes = $db->query("SHOW COLUMNS FROM `{$table}`");
+    while ($col = $colsRes->fetch_assoc()) {
+        $validColumns[$col['Field']] = true;
+    }
+
     foreach ($rows as $idx => $row) {
         if (!is_array($row)) {
             $failed++;
@@ -1224,7 +1287,7 @@ function rangeUpdate($db, $table)
         }
 
         $id = $row[$primaryKey];
-        $data = $row;
+        $data = array_intersect_key($row, $validColumns);
         unset($data[$primaryKey]);
 
         // Remove null or empty primary key

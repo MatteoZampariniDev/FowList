@@ -12,6 +12,16 @@ if (!isset($_SESSION['is_logged_in']) || $_SESSION['is_logged_in'] !== true) {
     ]);
     exit;
 }
+if (!in_array($_SESSION['user_id'] ?? null, [5])) {
+    header('Content-Type: application/json', true, 403);
+    echo json_encode(['success' => false, 'error' => 'Forbidden']);
+    exit;
+}
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Content-Type: application/json', true, 405);
+    echo json_encode(['success' => false, 'error' => 'POST required']);
+    exit;
+}
 
 header('Content-Type: application/json');
 
@@ -62,10 +72,10 @@ while ($table = $tables->fetch_assoc()) {
         $tableType = "editable";
         $nrOfTables++;
 
-        if (str_contains($name, "_DB")) {
+        if (strpos($name, "_DB") !== false) {
             $tableType = "generated";
         }
-        if (str_contains($name, "Support")) {
+        if (strpos($name, "Support") !== false) {
             $tableType = "cache";
         }
 
@@ -108,11 +118,11 @@ while ($c = $cols->fetch_assoc()) {
     $editor = "input";
     $type   = $c['DATA_TYPE'];
 
-    if (str_contains($type, "text")) {
+    if (strpos($type, "text") !== false) {
         $editor = "textarea";
-    } elseif (str_contains($type, "int")) {
+    } elseif (strpos($type, "int") !== false) {
         $editor = "number";
-    } elseif (str_contains($type, "tinyint")) {
+    } elseif (strpos($type, "tinyint") !== false) {
         $editor = "tickCross";
     }
 
@@ -120,7 +130,7 @@ while ($c = $cols->fetch_assoc()) {
     Readonly auto_increment
     */
     $readonly = 0;
-    if (str_contains($c['EXTRA'], "auto_increment")) {
+    if (strpos($c['EXTRA'], "auto_increment") !== false) {
         $readonly = 1;
     }
 
