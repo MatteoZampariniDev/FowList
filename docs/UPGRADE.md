@@ -20,12 +20,16 @@ The error log that used to be in the repository was written by an installation i
 
 - If only the second exists, or both names lead to the same folder, read `ty/` in this guide as
   that folder, and leave `/ty` out of the addresses on its own host name.
-- If they are two separate folders, do every step of section 2 in both, and upgrade the one that
-  is in use.
+- If they are two separate folders, do every step of section 2 in both. Then upgrade every folder
+  that is in use, each with its own connection values (section 4, step 3). Both can be in use: one
+  for visitors, the other for the admin panel. Move a folder that neither visitors nor the panel
+  use out of the web root, once it is in your backup. Section 2 alone does not make the old code
+  safe: any visitor can still reach the database through its other pages.
 - Always open the admin panel at an address that contains `/ty/fowlistadministration/`: its login
   cookie is valid only there.
-- If old copies of either site lie in other folders, every step of section 2 applies to them too,
-  or remove a copy that is no longer used.
+- If old copies of either site lie in other folders, move every copy that is no longer used out of
+  the web root. A copy that must stay needs every step of section 2 and the upgrade too: section 2
+  alone does not close the holes in the old pages.
 
 ## 1. What was tested, and what was not
 
@@ -318,8 +322,9 @@ section 8.
 ### Step 3. Keep your connection values
 
 Three files on the server hold values that are blank or different in the repository. Do not
-overwrite them blindly. For each one, either copy the new file and type your values into it again,
-or keep your file and make only the change described here.
+overwrite them blindly. For each one, either type your values into a copy of the new file on your
+own computer and then upload that copy, or keep your file on the server and make only the change
+described here.
 
 | File | Your values | What changed in the file |
 |---|---|---|
@@ -336,9 +341,13 @@ user, password and database names are in it and that the file has no syntax erro
 
 ### Step 4. Copy the changed and new files
 
-Copy every file marked `M` or `A` to the same path on the server, except the three files of step 3
-if you chose to edit them by hand.
+Copy every file marked `M` or `A` to the same path on the server, except the three files of
+step 3. Whichever way you chose there, they are done: copying them again would replace your values
+with the ones of the repository, and the sites could no longer connect.
 
+- `ty/.htaccess`: copy it only if the file on your server is the same as the one at `66b3574`. If
+  it differs (for example by a rule you added in section 2, step 5), keep yours and make the change
+  of step 6 by hand.
 - `cssVersion.php` and `ty/cssVersion.php` are in the list (1.94 to 1.95, and 1.51 to 1.52). They
   make browsers load the new `index.js`, `listPrint.js` and `showListsScripts.js` instead of a
   cached copy. **Copy these two files last**, when every other file is in place. If a visitor
