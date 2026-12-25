@@ -4,16 +4,6 @@ include_once "sqlServerinfo.php";
 
 $query = parseUrlQuery();
 
-// ------- populate post variables from session
-
-if (isset($_SESSION["lastPage"])) {
-    if ($_SESSION["lastPage"]<>$_SERVER['PHP_SELF']) {
-        foreach($_SESSION as $key => $row) {
-            $_POST[$key]=$_SESSION[$key];
-        }
-    }
-}
-
 $insignia = fetchData($conn, $query, "insigniaQuery", "SELECT * FROM insignia ORDER BY autonr");
 $Books = [];
 $BooksQuetry = $conn->query(
@@ -218,6 +208,12 @@ if (isset($query['nOF'])) {
 if (!isset($query['nOFoB'])) {
     $query['nOFoB'] = 0;
 }
+// same limits as the selects in index.php
+$nrOfFormationsInForce = max(0, min(6, (int)$nrOfFormationsInForce));
+$query['nOFoB'] = max(0, min(3, (int)$query['nOFoB']));
+if (isset($query['nOF'])) {
+    $query['nOF'] = $nrOfFormationsInForce;
+}
 
 
 $formationCost= [] ;
@@ -253,7 +249,8 @@ if (isset($query['pd'])&&isset($query["ntn"])&&isset($query['Book'])) {
         $boxesPlatoonsData[$formationNr]["thisNation"] = $query["ntn"]??null;
 
         if ($formationNr>$nrOfFormationsInForce) {
-            $correctBook = TRUE;
+            // the value goes into SQL below: without a match in the other book, accept only plain code characters
+            $correctBook = is_string($query[$currentFormation]??null)&&preg_match('/^[\w.-]+$/D', $query[$currentFormation]) === 1;
             if (isset($query[$currentFormation . "Book"])) {
                 foreach ($Books as $row) if (($row["code"] == $query[$currentFormation . "Book"])){
                     $bookCode = $row["code"]; 
@@ -286,6 +283,7 @@ if (isset($query['pd'])&&isset($query["ntn"])&&isset($query['Book'])) {
                     $optionsArrayKey++;
                 }
             }
+            $boxesPlatoonsData[$formationNr]["books"] = $boxesPlatoonsData[$formationNr]["books"] ?? [];
             $nationArray = array_column($boxesPlatoonsData[$formationNr]["books"], "description");
             array_multisort($nationArray, SORT_DESC, SORT_NUMERIC, $boxesPlatoonsData[$formationNr]["books"]);
 
@@ -655,7 +653,7 @@ if (isset($Support_DB)) { //-Support
                 $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr]["boxCost"] =null;
             }
 
-            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]) as $image) {
+            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]??"") as $image) {
                 $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr][$currentPlatoon]["images"][]=$image;
             }
 
@@ -800,7 +798,7 @@ if (isset($BBSupport_DB)&&query_exists($BBSupport_DB)) {
                 }
             }
 
-            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]) as $image) {
+            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]??"") as $image) {
                 $formSupBoxesPlatoonsData[$unique_type]["boxes"][$currentTeamType][$currentPlatoon]["images"][]=$image;
             }
             
@@ -954,7 +952,7 @@ if (isset($cardSupport)&&query_exists($cardSupport)) {
                 $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr]["boxCost"] =null;
             }
             
-            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]) as $image) {
+            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]??"") as $image) {
                 $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr][$currentPlatoon]["images"][]=$image;
             }
 
@@ -1097,8 +1095,8 @@ if (isset($boxCost)) {
     $linkQuery ="";
     $first = true;
     foreach($query as $key => $row) {
-        if (($key !== 'cost')&&($key !== 'loadedListName')&&(!is_numeric(strpos($key,'title')))&&(!is_numeric(strpos($key,'loaded')))&&(!empty($row))) {
-            $linkQuery .= ($key !== 'lsID') ? (!$first?"&":"") . $key . "=" . $query[$key] : "";
+        if (($key !== 'cost')&&($key !== 'loadedListName')&&(!is_numeric(strpos($key,'title')))&&(!is_numeric(strpos($key,'loaded')))&&(!empty($row))&&(!is_array($row))) {
+            $linkQuery .= ($key !== 'lsID') ? (!$first?"&":"") . rawurlencode($key) . "=" . rawurlencode($row) : "";
             $first = false;
         }
     }
