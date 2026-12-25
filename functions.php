@@ -144,7 +144,7 @@ function if_mysqli_reset($qurey) {
 }
 
 function query_exists($query) {
-    return (!($query instanceof mysqli_result)&&count($query) > 0)||
+    return (is_array($query)&&count($query) > 0)||
             ($query instanceof mysqli_result)&&$query -> num_rows > 0;
 }
 
@@ -199,7 +199,7 @@ function createBoxArray($inputArray) {
 function generateBookBoxes($Books,$query,$name = "Book") {
     ob_start();
 
-    if (count($Books)> 0) { ?>
+    if (!empty($Books)) { ?>
 
         <div class="grid">
         <?php
@@ -292,11 +292,13 @@ function generateListFrameHTML($inputName, $optionsArray, $type = "list", $onCha
     if (count($optionsArray) > 0) {
         $output .= "<div id='{$inputName}Frame' class='list-frame' role='radiogroup' aria-label='{$displayText}'>\n";
         foreach ($optionsArray as $option) {
-            $id = $inputName . "_" . htmlspecialchars($option["value"]);
+            $value = htmlspecialchars($option["value"], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8', false); // event values arrive already encoded
+            $id = $inputName . "_" . $value;
             $checked = (isset($option["selected"]) && $option["selected"] == 1) ? "checked" : "";
-            $nation = $option["nation"] ?? "";
-            $period = $option["period"] ?? "";
-            $event = $option["event"] ?? "";
+            $nation = htmlspecialchars((string)($option["nation"] ?? ""), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $period = htmlspecialchars((string)($option["period"] ?? ""), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $event = htmlspecialchars((string)($option["event"] ?? ""), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $description = htmlspecialchars((string)($option["description"] ?? ""), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
             $images = "";
             if ("list" == $type) {
                 $images = "
@@ -308,9 +310,9 @@ function generateListFrameHTML($inputName, $optionsArray, $type = "list", $onCha
             $output .= "
             <label for='{$id}' class='{$type}-item' data-nation='{$nation}' data-period='{$period}' data-event='{$event}'>
 
-                <input type='radio' name='{$inputName}' id='{$id}' value='{$option["value"]}' {$checked}>
+                <input type='radio' name='{$inputName}' id='{$id}' value='{$value}' {$checked}>
                             {$images}
-                <span class='list-text'>{$option["description"]}</span>
+                <span class='list-text'>{$description}</span>
                 <span class='event-text'>{$event}</span>
             </label>\n";
         }
@@ -326,7 +328,7 @@ function generateDroppdownHTML($selectName, $selectID, $optionsArray, $onChange 
     $output =""; 
 
 
-    if (count($optionsArray) > 0) {
+    if (!empty($optionsArray)) {
 
         $output .= "<select name='" . $selectName . "' id='" . $selectID . (($onChange)?"' onchange=' this.form.submit();":"'")."'>
             <option value='' selected" . ($firstOptionHidden? "disabled hidden":"") . ">{$displayText}</option>\n";
@@ -644,11 +646,11 @@ function actualSectionsEval($platoonConfigRow, &$boxSections) {
             } else {
                 $numbersOfTeams = $boxSection;
             }
-            $boxSections["total"] += $numbersOfTeams;
+            $boxSections["total"] += (int)$numbersOfTeams;
             $boxSections["sections"] .= (($boxSections["sections"]=="")?"":"|") . $numbersOfTeams;
         }
     }
-    $boxSections["nrOfTeams"] = array_sum(explode("|",$boxSections["sections"]));
+    $boxSections["nrOfTeams"] = array_sum(array_map('intval', explode("|",$boxSections["sections"])));
 
 }
 
@@ -811,7 +813,9 @@ function newAddOptionsToBoxPlatoon($platoonOptionHeaders, &$boxesPlatoonsData,&$
             $boxesPlatoonsData["Options"][$optionHeaderRow["optionID"]]["dDAlternatives"][]=$thisrow;
         }
 
-        $boxesPlatoonsData["Options"][$optionHeaderRow["optionID"]]["description"] = $optionHeaderRow["description"];
+        if (isset($boxesPlatoonsData["Options"][$optionHeaderRow["optionID"]]["dDAlternatives"])) { // no alternatives, no option box
+            $boxesPlatoonsData["Options"][$optionHeaderRow["optionID"]]["description"] = $optionHeaderRow["description"];
+        }
     }
     $boxesPlatoonsData["teamsInSelectedConfig"] =$teamsConfigNumbers;
 
@@ -1268,7 +1272,7 @@ function generateTitleImanges($insignia, $title, $nation, $setInsignia = null) {
     mysqli_data_seek($insignia ,0);
 }
     if (($HTML == "")&&(isset($nation))) {
-        $HTML  .= "<img src='img/{$nation}.svg'>";
+        $HTML  .= "<img src='img/" . htmlspecialchars((string)$nation, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . ".svg'>";
     }
     return $HTML;
 }
@@ -1606,8 +1610,9 @@ function generatePlatoonOptionsPrintHTML($platoonOptionHeaders, $platoonOptionOp
                                 $explodeNumberTeams[] = ($platoonOptionOptionsRow["optionSelection"]==1&&$platoonOptionOptionsRow["nrOfOptions"] == $platoonOptionOptionsRow["optionSelection"])?$platoonOptionOptionsRow["optionSelection"]:$platoonOptionOptionsRow["nrOfOptions"];
                                 $sections[] = ($platoonOptionOptionsRow["optionSelection"]==1&&$platoonOptionOptionsRow["nrOfOptions"] == $platoonOptionOptionsRow["optionSelection"])?$platoonOptionOptionsRow["optionSelection"]:$platoonOptionOptionsRow["nrOfOptions"];
                             } elseif (!$teamadded) {
+                                $sufixTo = $platoonOptionOptionsRow["addSufixTo"] ?: ($platoonOptionOptionsRow["ReplacementOrSufix"]=="-Pf"?"Infantry":""); // -Pf rows leave it empty
                                 foreach ($configImage as $key => $value) {
-                                    if (is_numeric(strpos($value, $platoonOptionOptionsRow["addSufixTo"]))) {
+                                    if ($sufixTo&&is_numeric(strpos($value, $sufixTo))) {
                                         $configImage[$key] .= $platoonOptionOptionsRow["ReplacementOrSufix"];
                                     }
                                 }
@@ -1685,7 +1690,7 @@ function printBoxImageHTML($boxRow, &$configRow, &$weaponsTeamsInForce, &$attach
                 $thisImageFiguresNumbers[$key][2] =$thisImageFiguresNumbers[$key][1];
             } else {
                 $thisImageFiguresNumbers[$key][1] = strlen($thisImageFirst) == 0?"3":$thisImage[strlen($thisImageFirst)];
-                $thisImageFiguresNumbers[$key][2] = strlen($thisImageFirst) == 0?"3":$thisImage[strlen($thisImageFirst)+2]??$thisImageFiguresNumbers[$key][1]-1;
+                $thisImageFiguresNumbers[$key][2] = strlen($thisImageFirst) == 0?"3":(is_numeric($thisImage[strlen($thisImageFirst)+2]??"")?$thisImage[strlen($thisImageFirst)+2]:$thisImageFiguresNumbers[$key][1]-1); // not the P of 'X3-Pf'
                 if (str_replace($illegalAddons,"",$thisImage)!=$thisImage) {
                     foreach ($illegalAddons as $addon) {
                         if (is_numeric(strpos($thisImage, $addon))) {
@@ -1840,7 +1845,7 @@ function printBoxImageHTML($boxRow, &$configRow, &$weaponsTeamsInForce, &$attach
             $limit = $platoonCardMod[$platoonIndex]["numbers"];
             
             foreach ($tempConfigImage as $key1 => $boxImage) {
-                if (!empty($boxImage) && $boxImage == $platoonCardMod[$platoonIndex]["ReplaceImg"]|| str_contains($boxImage,$platoonCardMod[$platoonIndex]["ReplaceImg"])) {
+                if (!empty($boxImage) && !empty($platoonCardMod[$platoonIndex]["ReplaceImg"]) && strpos($boxImage,$platoonCardMod[$platoonIndex]["ReplaceImg"]) !== false) {
                     // Check if we should perform the replacement based on numeric limit
                     $canReplace = (is_numeric($limit) && $limit > 0) || (is_string($limit) && $limit[0] != "P");
                     
@@ -1864,6 +1869,7 @@ function printBoxImageHTML($boxRow, &$configRow, &$weaponsTeamsInForce, &$attach
     $lookupInfantryTerms = ["Infantry","MG","Bazooka","mortar","2inch","Piat","Bren Gun"];
     $thisIsKomi = False;
     foreach ($tempConfigImage as $key1 => $boxImage){
+        if (substr($boxImage,-3)=="-Pf"&&!is_file(__DIR__."/img/{$boxImage}.svg")) { $boxImage = substr($boxImage,0,-3); } // no Panzerfaust art
         $isHQ = is_numeric(strpos($boxImage,"HQ"))||$isHQ;
         $thisImageISInfantry = (str_replace($lookupInfantryTerms,"",$boxImage)!=$boxImage)&&!is_numeric(strpos($boxImage,"Jeep"));
         $afterLastInfantry = $previousImageIsInfantry&&!$thisImageISInfantry;
@@ -2185,7 +2191,7 @@ function printPlatoonCardHTML($platoonCards, $boxRow, $query, $currentBoxInForma
                             $platoonCardChange[$platoonIndex]["html"] ="";
                         }
                         if (strlen($query[$currentBoxInFormation . "Card" . $cardIndex])>6) {
-                            $thisCost = roundAwayFromZero((isset($cardRowPlatoon["dynamicPoints"])&&$cardRowPlatoon["dynamicPoints"]!=""?$cardRowPlatoon["dynamicPoints"]:$cardRowPlatoon["cost"]) * ($cardRowPlatoon["pricePerTeam"]!=0?$cardRowPlatoon["pricePerTeam"]:1)  * substr($query[$currentBoxInFormation . "Card" . $cardIndex],6,1));
+                            $thisCost = roundAwayFromZero((isset($cardRowPlatoon["dynamicPoints"])&&$cardRowPlatoon["dynamicPoints"]!=""?$cardRowPlatoon["dynamicPoints"]:$cardRowPlatoon["cost"]) * ($cardRowPlatoon["pricePerTeam"]!=0?$cardRowPlatoon["pricePerTeam"]:1)  * (int)substr($query[$currentBoxInFormation . "Card" . $cardIndex],6,1));
                         } else {
                             $thisCost = calculatePlatoonCost($cardRowPlatoon, $boxRow);
                         }
