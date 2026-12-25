@@ -231,6 +231,7 @@ function generateBookBoxes($Books,$query,$name = "Book") {
 
     return $html;
     } else {
+        ob_end_clean();
         return "";
     }
 
@@ -317,7 +318,7 @@ function generateListFrameHTML($inputName, $optionsArray, $type = "list", $onCha
         }
         $output .= "</div>\n";
     } else {
-        $output .= "<div class='list-frame empty'>0 results</div>\n";
+        $output .= "<div id='{$inputName}Frame' class='list-frame empty'>0 results</div>\n";
     }
 
     return $output;
@@ -344,9 +345,9 @@ function generateDroppdownHTML($selectName, $selectID, $optionsArray, $onChange 
 function addCardPlatoonToSection($cardPlatoon,&$Formation_DB,&$formationSpecificPlatoonConfig,$formationNr,$query,$conn,$location) {
          
     if (isset($cardPlatoon)&&query_exists($cardPlatoon)) {
-        $limitedUsed = false;
         $limitedUsedInBox = 0;
         foreach ($cardPlatoon as $value) {
+            $limitedUsed = false;
             $replacePlatoonInBox = false;
             $foundit = false;
             $cardPrerequisiteEval = false;
@@ -637,7 +638,7 @@ function actualSectionsEval($platoonConfigRow, &$boxSections) {
         foreach (explode("|", $platoonConfigRow["actualSections"], 15) as $key1 => $boxSection) {
             $parts = explode("x", $boxSection, 15);
             if (count($parts) > 1) {
-                $numbersOfTeams = intval($parts[0])*intval($parts[1]);
+                $numbersOfTeams = (int)round((float)str_replace(',', '.', $parts[0])*intval($parts[1])); // 1,5x2 is 3 teams
             } else {
                 $numbersOfTeams = $boxSection;
             }
@@ -678,21 +679,22 @@ function addConfigToBoxPlatoon($platoonConfig, &$boxesPlatoonsData,&$query,$curr
                 
                 $numberOfTeams = explode("|",$ConfigRowValue["actualSections"]);
 
+                $sharedFirstName = count($teamsinSelectedConfig) < count($numberOfTeams); // the first two sections have one name
                 foreach ($numberOfTeams as $teamNr => $teamValue) {
                     $eachNumberOfTeams = explode("x",$teamValue);
                     if (count($eachNumberOfTeams) > 1) {
-                        $numberOfTeams[$teamNr] = intval($eachNumberOfTeams[0])*intval($eachNumberOfTeams[1]);
+                        $numberOfTeams[$teamNr] = (int)round((float)str_replace(',', '.', $eachNumberOfTeams[0])*intval($eachNumberOfTeams[1]));
                     } else {
                         $numberOfTeams[$teamNr] = $teamValue;
                     }
-                    if (is_numeric(strpos($boxesPlatoonsData["box_type"],"Infantry" )) && $teamNr > 0) {
+                    if ($sharedFirstName && is_numeric(strpos($boxesPlatoonsData["box_type"],"Infantry" )) && $teamNr > 0) {
                         $numberOfTeams[$teamNr] = $teamNr== 1?$numberOfTeams[$teamNr]+$numberOfTeams[$teamNr-1]:$numberOfTeams[$teamNr];
                         $numberOfTeams[$teamNr-1] = $numberOfTeams[$teamNr];
                         unset($numberOfTeams[$teamNr]);
                     }
                 }
                 foreach ($teamsinSelectedConfig as $key => $teamValue) {
-                    $boxesPlatoonsData["config"][$ConfigRowValue["shortID"]]["teamsInSelectedConfig"][$teamValue]=$numberOfTeams[$key];
+                    $boxesPlatoonsData["config"][$ConfigRowValue["shortID"]]["teamsInSelectedConfig"][$teamValue] = intval($boxesPlatoonsData["config"][$ConfigRowValue["shortID"]]["teamsInSelectedConfig"][$teamValue]??0) + intval($numberOfTeams[$key]??0);
                 }
                 if (isset($query["dPs"])&&($query["dPs"]=="true")&&(!empty($ConfigRowValue["dynamicPoints"]))) {
                     $ConfigRowValue["cost"] = $ConfigRowValue["dynamicPoints"];
@@ -708,8 +710,8 @@ function addConfigToBoxPlatoon($platoonConfig, &$boxesPlatoonsData,&$query,$curr
                     $query[$currentBoxInFormation . "c"] =$ConfigRowValue["shortID"];
                     $boxesPlatoonsData["configCost"] = $boxesPlatoonsData["configCost"]??0 + $ConfigRowValue["cost"];
                     $boxesPlatoonsData["teamsInSelectedConfig"] = $boxesPlatoonsData["config"][$ConfigRowValue["shortID"]]["teamsInSelectedConfig"];
+                    $boxesPlatoonsData["box_type"] .= (!empty($ConfigRowValue["attachment"])?"|Attachment":"");
                 }
-                $boxesPlatoonsData["box_type"] .= (!empty($ConfigRowValue["attachment"])?"|Attachment":"");
 
                 $boxesPlatoonsData["config"][$ConfigRowValue["shortID"]] = array_merge($boxesPlatoonsData["config"][$ConfigRowValue["shortID"]]??[],$ConfigRowValue);
 
@@ -734,7 +736,7 @@ function addOptionsToBoxPlatoon($platoonOptionHeaders, $platoonOptionOptions,&$b
         if ($optionHeaderRow["action"]=="Replace") {
             switch ($optionHeaderRow["numberaction"]) {
                 case "any or All": 
-                    $optionHeaderRow["nrOfOptions"] = $teamsConfigNumbers[$removeTeam]??0;
+                    $optionHeaderRow["nrOfOptions"] = max($teamsConfigNumbers[$removeTeam]??0, $boxesPlatoonsData["teamsInSelectedConfig"][$removeTeam]??0); // an earlier replace option must not hide this one
                     $optionHeaderRow["nrOfteams"] = $teamsConfigNumbers[$removeTeam]??0;
                     if ($optionHeaderRow["eachPrice"] != "") {
                         $optionHeaderRow["currentCost"] = $optionHeaderRow["price"];
@@ -743,7 +745,7 @@ function addOptionsToBoxPlatoon($platoonOptionHeaders, $platoonOptionOptions,&$b
                 case "up to half": 
                     $optionHeaderRow["nrOfteams"] = floor(($teamsConfigNumbers[$removeTeam]??0)/2);
 
-                    $optionHeaderRow["nrOfOptions"] = floor(($teamsConfigNumbers[$removeTeam]??0)/2);
+                    $optionHeaderRow["nrOfOptions"] = floor(max($teamsConfigNumbers[$removeTeam]??0, $boxesPlatoonsData["teamsInSelectedConfig"][$removeTeam]??0)/2); // an earlier replace option must not hide this one
                     if ($optionHeaderRow["eachPrice"] != "") {
                         $optionHeaderRow["currentCost"] = $optionHeaderRow["price"];
                     } 
@@ -780,13 +782,15 @@ function addOptionsToBoxPlatoon($platoonOptionHeaders, $platoonOptionOptions,&$b
 
         for ($optionSelection=1; $optionSelection <= $optionHeaderRow["nrOfOptions"]; $optionSelection++) { 
             $thisrow = $optionHeaderRow;
-            $thisrow["currentCost"] = $optionHeaderRow["currentCost"]*$optionSelection;
+            $thisrow["currentCost"] = $optionHeaderRow["currentCost"]*($optionHeaderRow["eachPrice"] != ""?$optionSelection:1);
             $thisrow["optionSelection"] = $optionSelection;
             $thisrow["cost"] = $thisrow["cost"] * ($optionHeaderRow["eachPrice"] != ""?$optionSelection:1);
 
             if ($optionSelection == ($query[$currentBoxInFormation . "Op" . $optionHeaderRow["optionID"]]??"")) {
                 if (($removeTeam == ""&&$optionHeaderRow["numberaction"]!='All')||(!empty($teamsConfigNumbers[$removeTeam]))) {
 
+                    // "All" moves every remaining team; read the count before the loop changes it
+                    $allCount = ($removeTeam!=""&&$optionHeaderRow["action"]=="Replace"&&$optionHeaderRow["numberaction"]=="All")?$teamsConfigNumbers[$removeTeam]:null;
                     foreach ($addTeams as $teamIndex => $eachAddTeams) {
 
                         $teamsConfigNumbers[$eachAddTeams] = 
@@ -794,11 +798,16 @@ function addOptionsToBoxPlatoon($platoonOptionHeaders, $platoonOptionOptions,&$b
                         (!is_array($optionHeaderRow["nrOfteams"])||
                         isset($optionHeaderRow["nrOfteams"][$teamIndex]) && 
                         $optionHeaderRow["nrOfteams"][$teamIndex] == ""?
-                        $optionSelection:
+                        ($allCount??$optionSelection):
                         $optionHeaderRow["nrOfteams"][$teamIndex]);
                     }
                     if ($removeTeam != "") {
-                        $teamsConfigNumbers[$removeTeam] = ($teamsConfigNumbers[$removeTeam]??0)-(!is_array($optionHeaderRow["nrOfteams"])||$optionHeaderRow["nrOfteams"][$teamIndex] == ""?0:$optionHeaderRow["nrOfteams"][$teamIndex]);
+                        if (is_array($optionHeaderRow["nrOfteams"])) {
+                            $removedTeams = intval($optionHeaderRow["nrOfteams"][$teamIndex]??0);
+                        } else {
+                            $removedTeams = $optionHeaderRow["action"]!="Replace"?0:($optionHeaderRow["numberaction"]=="All"?$allCount:$optionSelection);
+                        }
+                        $teamsConfigNumbers[$removeTeam] = max(0, ($teamsConfigNumbers[$removeTeam]??0) - $removedTeams);
                     }
                     $thisrow["selected"] = true;
 
@@ -823,16 +832,14 @@ function addFormationCardToBoxPlatoon($formationCards, &$boxesPlatoonsDataFormat
     if ($boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["selected"]??false) {
         foreach ($formationCards as $foramtionCardRow) {
             $foramtionCardRow["priceFactor"] = $foramtionCardRow["cost"] * $foramtionCardRow["pricePerTeam"]??1;
-            $thisCost = round($foramtionCardRow["cost"] * $boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["boxSections"]["total"] * $foramtionCardRow["pricePerTeam"]);
-            if  ($thisCost >= 0 ) {
-                $thisCost = max($thisCost,1.0);
-            } else {
-                $thisCost = min($thisCost,-1.0);
-            }
+            $thisCost = $foramtionCardRow["cost"] * $boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["boxSections"]["total"] * $foramtionCardRow["pricePerTeam"];
+            $thisCost = round($thisCost > 0 ? max($thisCost,1.0) : ($thisCost == 0 ? 0 : min($thisCost,-1.0)));
+            // cards without a title can only be told apart by code
+            $isSelectedCard = $foramtionCardRow["title"] === "" ? $foramtionCardRow["code"] === ($boxesPlatoonsDataFormation["formCard"]["code"]??null) : ($boxesPlatoonsDataFormation["formCard"]["title"]??"N/A") === $foramtionCardRow["title"];
             
-            if ((($boxesPlatoonsDataFormation["formCard"]["title"]??"N/A") === $foramtionCardRow["title"] && ((is_numeric(strpos($boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["box_type"],$foramtionCardRow["platoonTypes"]))) || 
+            if (($isSelectedCard && ((!empty($foramtionCardRow["platoonTypes"]) && is_numeric(strpos($boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["box_type"],$foramtionCardRow["platoonTypes"]))) || 
                  ($foramtionCardRow["platoonTypes"] == "All"))) ||
-                (($foramtionCardRow["platoonTypes"] == "Formation") && (($boxesPlatoonsDataFormation["formCard"]["title"]??"N/A")  == $foramtionCardRow["title"]) || 
+                (($foramtionCardRow["platoonTypes"] == "Formation") && $isSelectedCard || 
                  ($foramtionCardRow["code"] === ($query[$formationNr . "-Card"]??"")&&empty($foramtionCardRow["platoonTypes"]) ))) {
                 // -- box command card summary cost --
                 if ($foramtionCardRow["pricePerTeam"] != 0) {
@@ -1036,7 +1043,7 @@ function tyMotivationBox($platoonMotivation,$platoonSkill = [],$platoonIsHitOn =
     }
     echo "<div class='doubleGrids'>";
     foreach ($textSeparatedArray as $rowKey => $textSeparatedRow) {
-        echo "<div class='{$textSeparatedRow[0]["class"]}'><div class='gLeft'><span>{$textSeparatedRow[0]["text"]}</span></div>";
+        echo "<div class='" . ($textSeparatedRow[0]["class"]??"") . "'><div class='gLeft'><span>" . ($textSeparatedRow[0]["text"]??"") . "</span></div>";
 
         if (!empty($textSeparatedRow[1])) {
             echo "<div class='gRight'><span>{$textSeparatedRow[1]["text"]}</span></div></div>";
@@ -1053,8 +1060,9 @@ function tyMotivationBox($platoonMotivation,$platoonSkill = [],$platoonIsHitOn =
 function saveBox($platoonSaveText, $platoonSaveChanged = ""){
     $HTML = "<div class='Armour'>{$platoonSaveChanged}";
     foreach (explode("\n",$platoonSaveText,3) as $key1 => $row3){
+        $lastSpace = strrpos($row3, " ");
         $HTML .= "<div>
-                <span class='bgBlack'>". substr($row3, 0 , strrpos($row3, " ")) . " </span> <span class='right'>" . substr($row3, strrpos($row3, ' ') + 1) . "</span><br>
+                <span class='bgBlack'>". substr($row3, 0 , (int)$lastSpace) . " </span> <span class='right'>" . ($lastSpace === false ? $row3 : substr($row3, $lastSpace + 1)) . "</span><br>
             </div>";
     }
     $HTML .=  "
@@ -1085,6 +1093,18 @@ function addPlatoonCardToBoxPlatoon($platoonCards, &$boxesPlatoonsDataFormation,
             $cardArray[$key] =$value;
         }
     }
+    // the Warrior and limited-card markers can come from an old link: trust them only while a box still holds that card
+    $cardIsHeld = function ($code, $box = null) use (&$query) {
+        foreach ($query as $key => $value) {
+            if (is_string($value)&&strpos($value, (string)$code) === 0&&preg_match('/^' . ($box === null ? '.+' : preg_quote($box, '/')) . 'Card\d+$/', $key)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (!empty($query["Warrior"])&&!(is_string($query["Warrior"])&&$cardIsHeld($query["Warrior"]))) {
+        unset($query["Warrior"]);
+    }
 
     if ($boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["selected"]??false) {
         if (isset($platoonCards)&&query_exists($platoonCards))
@@ -1094,7 +1114,7 @@ function addPlatoonCardToBoxPlatoon($platoonCards, &$boxesPlatoonsDataFormation,
                                 ($PlatoonCardRow["platoonTypes"]== "Platoon")||
                                 is_numeric(strpos($boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["box_type"],$PlatoonCardRow["platoonTypes"]));
             $cardPlatoonEval = (!$PlatoonCardRow["onlyAddCard"]||$PlatoonCardRow["card"]==$boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["title"]);
-            $thisCardIsLimitedaAndUsedSomewhereElse = (!empty($query[$PlatoonCardRow["code"]]) && $query[$PlatoonCardRow["code"]]!=$currentBoxInFormation);
+            $thisCardIsLimitedaAndUsedSomewhereElse = (!empty($query[$PlatoonCardRow["code"]]) && $query[$PlatoonCardRow["code"]]!=$currentBoxInFormation && is_string($query[$PlatoonCardRow["code"]]) && $cardIsHeld($PlatoonCardRow["code"], $query[$PlatoonCardRow["code"]]));
             $generalEval = !$thisCardIsLimitedaAndUsedSomewhereElse&&$PlatoonCardRow["platoon"] == $boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["platoon"] && isset($PlatoonCardRow["code"])&&$cardPlatoonEval&&$typePlatoonEval;
             
             if ($generalEval) {
@@ -1154,7 +1174,7 @@ function addPlatoonCardToBoxPlatoon($platoonCards, &$boxesPlatoonsDataFormation,
 
                             $PlatoonCardRow["options"][$optionNumber]["value"] = $optionNumber;
                             $PlatoonCardRow["options"][$optionNumber]["description"] = $optionsInCard[1];
-                            $PlatoonCardRow["options"][$optionNumber]["cost"] = $PlatoonCardRow["thisCost"] * $optionNumber;
+                            $PlatoonCardRow["options"][$optionNumber]["cost"] = $useCost * $optionNumber;
                             $cardInQuery = false;
                             foreach ($cardArray as $key => $value) {
                                 if ($PlatoonCardRow["code"].$optionNumber===$value) {
@@ -1165,7 +1185,7 @@ function addPlatoonCardToBoxPlatoon($platoonCards, &$boxesPlatoonsDataFormation,
                             
                             if ((empty($query["Warrior"])||(isset($query["Warrior"])&&$PlatoonCardRow["code"]==$query["Warrior"]||($PlatoonCardRow["prerequisite"]!="Warrior")))&&$cardInQuery&&$cardsPrerequisitEval) {
                                 $PlatoonCardRow["options"][$optionNumber]["selected"] = true;
-                                $PlatoonCardRow["thisCost"] = $PlatoonCardRow["thisCost"]*$optionNumber;
+                                $PlatoonCardRow["thisCost"] = $useCost*$optionNumber;
                                 $PlatoonCardRow["currentCost"] = $PlatoonCardRow["thisCost"];
                                 $boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["platoonCost"] =($boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["platoonCost"]??0) + $PlatoonCardRow["options"][$optionNumber]["cost"];
 
@@ -1185,6 +1205,11 @@ function addPlatoonCardToBoxPlatoon($platoonCards, &$boxesPlatoonsDataFormation,
 
                             $PlatoonCardRow["selected"] = true;
                             $PlatoonCardRow["currentCost"] = $PlatoonCardRow["thisCost"];
+                            foreach (array_keys($cardArray) as $oldSlot) {
+                                if ($oldSlot !== $currentBoxInFormation . "Card" . $cardIndex&&($query[$oldSlot]??null) === $PlatoonCardRow["code"]) {
+                                    unset($query[$oldSlot]); // the card moved to another slot
+                                }
+                            }
                             $query[$currentBoxInFormation . "Card" . $cardIndex] = $PlatoonCardRow["code"];
                             $boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["platoonCost"] =($boxesPlatoonsDataFormation["boxes"][$currentBoxNr][$platoonInBox]["platoonCost"]??0) + $PlatoonCardRow["thisCost"];
                             if ($PlatoonCardRow["prerequisite"]=="Warrior") {
@@ -1297,7 +1322,7 @@ function platoonOptionChangedAnalysis($row, $platoonOptionHeaders, $platoonOptio
                 "addUnit" =>         (empty($temp[7])?"":$temp[7]),
                 "replaceText" =>     (empty($temp[8])?"":$temp[8]),
                 "ReplacementOrSufix" =>  (empty($temp[9])?"":$temp[9]),
-                "addSufixTo" =>          (empty($temp[10])?0:$temp[10]),
+                "addSufixTo" =>          (empty($temp[10])?"":$temp[10]),
                 "dynamicPoints" =>       (empty($temp[11])?null:$temp[11])
             );
             $description = $temp[0];
@@ -1447,9 +1472,9 @@ function calculatePlatoonCost($cardRowPlatoon, $boxRow) {
     $thisCost = $cardRowPlatoon["cost"];
     
     if ($cardRowPlatoon["pricePerTeam"] != 0.0) {
-        $sections = explode("|", $boxRow["sections"]);
-        $nrOfTeams = array_sum($sections);
-        $thisCost *= ($nrOfTeams > 0 ? $nrOfTeams : $boxRow["nrOfTeams"]) * $cardRowPlatoon["pricePerTeam"];
+        // sections can count squads, so it is only the last resort
+        $nrOfTeams = ($boxRow["nrOfTeamsOld"] ?? 0) ?: (($boxRow["nrOfTeams"] ?? 0) ?: array_sum(explode("|", $boxRow["sections"] ?? "")));
+        $thisCost *= $nrOfTeams * $cardRowPlatoon["pricePerTeam"];
     }
     return round($thisCost > 0.0 ? max($thisCost, 1.0) : ($thisCost == 0.0 ? 0 : min($thisCost, -1.0)));
 }
@@ -1494,7 +1519,7 @@ function generatePlatoonOptionsPrintHTML($platoonOptionHeaders, $platoonOptionOp
             }
             $parts = explode("x", $boxSection, 15);
             if (count($parts) > 1) {
-                $numbersOfTeams = intval($parts[0])*intval($parts[1]);
+                $numbersOfTeams = (int)round((float)str_replace(',', '.', $parts[0])*intval($parts[1])); // 1,5x2 is 3 teams
             } else {
                 $numbersOfTeams = $boxSection;
             }
@@ -1524,7 +1549,7 @@ $explodedRules = "";
                                 
                                 foreach ($configTeams as $key => $value) {
                                     if ($value == $platoonOptionOptionsRow["removeTeam"]) {
-                                        if (is_numeric(strpos(" " . $configImage[$key]." ", $platoonOptionOptionsRow["addSufixTo"]))&&$platoonOptionOptionsRow["addSufixTo"] != ""&&$platoonOptionOptionsRow["addSufixTo"][0]=="-") {
+                                        if ($platoonOptionOptionsRow["addSufixTo"] != ""&&is_numeric(strpos(" " . $configImage[$key]." ", $platoonOptionOptionsRow["addSufixTo"]))&&$platoonOptionOptionsRow["addSufixTo"][0]=="-") {
                                             $configTeams[$key] =$platoonOptionOptionsRow["teams"];
 
                                             $configImage[$key] = str_replace($platoonOptionOptionsRow["replaceText"], $platoonOptionOptionsRow["ReplacementOrSufix"], $configImage[$key]);
@@ -1592,7 +1617,7 @@ $explodedRules = "";
                         $optionsHTML .= "&#9673; {$row5["description"]}". 
                         (($row5["dynamicPoints"]??"" )!= ""?" (dyn. {$row5["dynamicPoints"]}p)":"") . 
                         (isset($row5["nrOfOptions"])&&$row5["nrOfOptions"]>1?" ({$platoonOptionOptionsRow["optionSelection"]} selected)":"") . 
-                        " (" . (($row5["dynamicPoints"]??"") != ""? intval($row5["dynamicPoints"])*intval($platoonOptionOptionsRow["nrOfOptions"]):(is_numeric(strpos($explodedRules,"each"))?$platoonOptionOptionsRow["price"]*$platoonOptionOptionsRow["nrOfOptions"]:$platoonOptionOptionsRow["price"])) ."p)<br>\n";
+                        " (" . (($row5["dynamicPoints"]??"") != ""? intval($row5["dynamicPoints"])*intval($platoonOptionOptionsRow[is_numeric(strpos($explodedRules,"each"))?"nrOfOptions":"optionSelection"]):(is_numeric(strpos($explodedRules,"each"))?$platoonOptionOptionsRow["price"]*$platoonOptionOptionsRow["nrOfOptions"]:$platoonOptionOptionsRow["price"])) ."p)<br>\n";
 
                         if ($platoonOptionOptionsRow["addUnit"] != "") {
                             $configRow["attachmentArray"][] = array("code" => $platoonOptionOptionsRow["addUnit"], "platoonIndex" => $platoonIndex, "title" => $platoonOptionOptionsRow["teams"]);
@@ -1645,7 +1670,7 @@ function printBoxImageHTML($boxRow, &$configRow, &$weaponsTeamsInForce, &$attach
 
     foreach ($actualSections as $key => $value) {
         $total = explode("x",$value);
-        $total = is_numeric($total[1]??"")?intval($total[1])*intval($total[0]):intval($value);
+        $total = is_numeric($total[1]??"")?(int)round((float)str_replace(',', '.', $total[0])*intval($total[1])):intval($value);
         $sections[$key] = $total;
         $thisImage  = $configImage[$key]??"";
         
@@ -1862,7 +1887,7 @@ function printBoxImageHTML($boxRow, &$configRow, &$weaponsTeamsInForce, &$attach
 }
 function configPrintHTML(&$configRow, $platoonIndex, &$weaponsTeamsInForce, &$attachmentsInForce, &$platoonCardMod) {
     $configHTML = [];
-    $configCost = empty($configRow['dynamicPoints'])?$configRow['cost']:$configRow['dynamicPoints'];
+    $configCost = ($GLOBALS['query']['dPs']??'') === 'true'&&!empty($configRow['dynamicPoints'])?$configRow['dynamicPoints']:$configRow['cost'];
     // addWeapon is alwauýs available from the database query
 
     if (!empty($platoonCardMod[$platoonIndex]["addWeapon"])) {
@@ -1881,13 +1906,19 @@ function configPrintHTML(&$configRow, $platoonIndex, &$weaponsTeamsInForce, &$at
 
     if (isset($platoonCardMod[$platoonIndex]["ReplaceTeam"])&&!isset($platoonCardMod[$platoonIndex]["transport"])||isset($platoonCardMod[$platoonIndex]["transport"])&&(!$platoonCardMod[$platoonIndex]["transport"])) {
 
+        // sections can count squads, so the limit is compared with the evaluated actualSections
+        actualSectionsEval(["teams" => "", "actualSections" => ($configRow["actualSections"]??"") ?: $configRow["sections"]], $actualTeams);
+        $originalTeamTotal = array_sum(array_map('intval', array_intersect_key(explode("|",$actualTeams["sections"]), array_intersect($explodeBaseTeams, [$platoonCardMod[$platoonIndex]["originalTeam"]]))));
+
         foreach ($explodeBaseTeams as $key => $value) {
             if ($platoonCardMod[$platoonIndex]["originalTeam"]==$value) {
                 if (isset($platoonCardMod[$platoonIndex]["numbers"])&&
-                        ((is_string($platoonCardMod[$platoonIndex]["numbers"])&&$platoonCardMod[$platoonIndex]["numbers"][0] =="P")||
-                         (is_int($platoonCardMod[$platoonIndex]["numbers"])&&$platoonCardMod[$platoonIndex]["numbers"]>= $explodeNumberTeams[$key]))) {
+                        is_string($platoonCardMod[$platoonIndex]["numbers"])&&$platoonCardMod[$platoonIndex]["numbers"][0] =="P") {
                
                             $configRow["teams"] = str_replace($platoonCardMod[$platoonIndex]["originalTeam"], $platoonCardMod[$platoonIndex]["ReplaceTeam"], $configRow["teams"]);
+                } elseif (is_numeric($platoonCardMod[$platoonIndex]["numbers"]??"")&&$platoonCardMod[$platoonIndex]["numbers"] >= $originalTeamTotal) {
+                    $explodeBaseTeams[$key] = $platoonCardMod[$platoonIndex]["ReplaceTeam"];
+                    $configRow["teams"] = implode("|",$explodeBaseTeams);
                 } else {
                     $configRow["teams"] .= "|" . $platoonCardMod[$platoonIndex]["ReplaceTeam"];
                     $configRow["sections"] .="|" . $platoonCardMod[$platoonIndex]["numbers"];
@@ -1919,7 +1950,7 @@ function configPrintHTML(&$configRow, $platoonIndex, &$weaponsTeamsInForce, &$at
                 $tempImageRow = "";
                 
                 foreach ($configRowTeams as $key => $boxTeams) {
-                    if ($platoonCardMod[$platoonIndex]["originalTeam"]??""==$boxTeams){
+                    if (($platoonCardMod[$platoonIndex]["originalTeam"]??"")==$boxTeams){
                         $configRow["nrOfTeams"] -=$sections[$key];
                     } else {
                         $tempConfigRow .= ($key==0?"":"|") . $boxTeams;
@@ -1981,7 +2012,12 @@ function printPlatoonUnitCardHTML($unitCards, $boxRow, $query, &$platoonCardMod,
                             $unitCardImage .= "<img src='img/" . $unitCardRow["image"] . ".svg'>\n";
                             unset($unitCardRow["image"]);
                         }
-                        $cardsHTML .= "<img src='img/cardSmall.svg'>{$unitCardRow["card"]} ({$unitCardRow["cost"]}p)<br>";
+                        $unitCardCost = $unitCardRow["cost"];
+                        if ((float)($unitCardRow["pricePerTeam"]??0) != 0) { // same price as addUnitCardsToBoxPlatoon
+                            $unitCardCost = round($unitCardCost * ($boxRow["nrOfTeamsOld"]??$boxRow["total"]??$boxRow["nrOfTeams"]??0) * $unitCardRow["pricePerTeam"]);
+                            $unitCardCost = max($unitCardCost,1.0);
+                        }
+                        $cardsHTML .= "<img src='img/cardSmall.svg'>{$unitCardRow["card"]} ({$unitCardCost}p)<br>";
                         updateNonEmptyPlatoonCardMod($platoonCardMod, $platoonIndex, $unitCardRow);
 
 
@@ -2008,7 +2044,7 @@ function printPlatoonUnitCardHTML($unitCards, $boxRow, $query, &$platoonCardMod,
                         if ($unitCardRow["addUnit"]<>"") {
                             $attachmentsInForce[] = array("code" => $unitCardRow["addUnit"], "platoonIndex" => $platoonIndex, "title" => $unitCardRow["card"] . ((isset( $platoonCardMod[$platoonIndex]["card"])) ? $platoonCardMod[$platoonIndex]["card"]: ""));
                         }
-                        $unitCardRow["thisCost"] = $unitCardRow["cost"];
+                        $unitCardRow["thisCost"] = $unitCardCost;
                         $CardsInList[] = $unitCardRow;
 
                     }
@@ -2074,7 +2110,7 @@ function printPlatoonCardHTML($platoonCards, $boxRow, $query, $currentBoxInForma
                                 case "Team":
                                     $platoonCardMod[$platoonIndex]["numbers"] = $numbers;
                                     $platoonCardMod[$platoonIndex]["attachment"] = $exploded[2];
-                                    if (is_string($numbers)&&$numbers[0]!="P") {
+                                    if (!is_string($numbers)||$numbers[0]!="P") {
                                         $platoonCardMod[$platoonIndex]["image"] = appendImage($platoonCardMod, $platoonIndex, $exploded[3], $imageNumbers);
                                     } else {
                                         $platoonCardMod[$platoonIndex]["imageToAddPerTeam"] = $exploded[3];
@@ -2166,6 +2202,7 @@ function printPlatoonCardHTML($platoonCards, $boxRow, $query, $currentBoxInForma
 }
 
 function printFormationCardsHTML($formationCards, $formationCardTitle, $formationNr, $platoonIndex, $currentBoxNr, &$platoonCardMod, $boxRow, $configRow, $query, &$CardsInList, &$platoonsInForce, &$attachmentsInForce) {
+    static $printedFormationCards = []; // $platoonIndex counts over the whole force, not per formation
     $formationCard = [];
     $formationCardHTML ="";
     $queryKey = "{$formationNr}-{$currentBoxNr}-Card";
@@ -2196,12 +2233,17 @@ function printFormationCardsHTML($formationCards, $formationCardTitle, $formatio
                     }
                 }
             }
-            if ($evalForFormation&&$formCardRow["platoonTypes"]=="Formation"&&$platoonIndex==2) {
+            // support boxes have no card of their own, they get the title of formation 1
+            $printedKey = (isset($query["{$formationNr}-Card"])?$formationNr:1) . "|" . $formCardRow["code"];
+            $firstInFormation = !isset($printedFormationCards[$printedKey]);
+            if ($evalForFormation&&$formCardRow["platoonTypes"]=="Formation"&&$firstInFormation) {
                 $formCardRow["thisCost"] = $formCardRow["cost"]; 
             }
-            if  (($evalForCcdPlatoon||$evalForSupport||$evalForFormation)&&($formCardRow["platoonTypes"]==$boxRow["box_type"])) {
+            // the builder charges a card without platoonTypes only when it is the selected one
+            $evalForAnyType = $evalForFormation&&empty($formCardRow["platoonTypes"])&&$formCardRow["code"]==($query["{$formationNr}-Card"]??"");
+            if  (($evalForCcdPlatoon||$evalForSupport||$evalForFormation)&&($formCardRow["platoonTypes"]==$boxRow["box_type"])||$evalForAnyType) {
                 $cardNameTargetSplit = explode(":", $formCardRow["card"]);
-                $formationCard[] = "<img src='img/cardSmall.svg'>{$cardNameTargetSplit[0]} ({$thisCost}p)".(isset($cardNameTargetSplit[1])? ": {$cardNameTargetSplit[1]}":": {$formCardRow["platoonTypes"]}")."<br>";
+                $formationCard[] = "<img src='img/cardSmall.svg'>{$cardNameTargetSplit[0]} ({$thisCost}p)".(isset($cardNameTargetSplit[1])? ": {$cardNameTargetSplit[1]}":($evalForAnyType?"":": {$formCardRow["platoonTypes"]}"))."<br>";
                 //$platoonCardMod[$platoonIndex]["title"] .= ((is_numeric(strpos($platoonCardMod[$platoonIndex]["title"] . $platoonsInForce[$platoonIndex]["title"],$formCardRow["title"])))?"":$formCardRow["title"]);
                 updateNonEmptyPlatoonCardMod($platoonCardMod, $platoonIndex, $formCardRow);
                 $CardsInList[] = $formCardRow;
@@ -2209,7 +2251,8 @@ function printFormationCardsHTML($formationCards, $formationCardTitle, $formatio
 
             elseif (($evalForSupport||$evalForCcdPlatoon||$evalForFormation)&&($formCardRow["platoonTypes"]=="Formation"||($formCardRow["platoonTypes"]=="All"))) {
                 $cardNameTargetSplit = explode(":", $formCardRow["card"]);
-                if (!($formCardRow["platoonTypes"]=="Formation")||$platoonIndex==0) {
+                if (!($formCardRow["platoonTypes"]=="Formation")||$firstInFormation) {
+                    $printedFormationCards[$printedKey] = true;
                     $formationCard[] = "<img src='img/cardSmall.svg'>{$cardNameTargetSplit[0]} ({$thisCost}p) for {$formCardRow["platoonTypes"]}".(isset($cardNameTargetSplit[1])? " for {$cardNameTargetSplit[1]}":"")."<br>";
                 }
                 
