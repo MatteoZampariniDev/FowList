@@ -111,8 +111,8 @@ if (!empty($_GET['cost']) && is_string($_GET['cost'])) {
 
     // Now you can work with $dataToTransfer['bCt'], $dataToTransfer['fCt'], and $dataToTransfer['lCt'] as needed
     $boxCost = $dataToTransfer['bCt']??[];
-    $FormationCost = $dataToTransfer['fCt']??[];
-    $listCost = $dataToTransfer['lCt']??0;
+    $FormationCost = is_array($dataToTransfer['fCt']??null) ? array_filter($dataToTransfer['fCt'], 'is_numeric') : [];
+    $listCost = is_numeric($dataToTransfer['lCt']??null) ? $dataToTransfer['lCt'] : 0;
 }
 
     foreach($query as $key => $row) {
@@ -575,7 +575,7 @@ if (!isset($formationCardTitle[$formationNr])) {
         }
         echo ((isset($formationCardTitle[$formationNr])&&($formationCardTitle[$formationNr]!=$formationTitle[$formationNr])&&(!is_numeric(strpos($formationTitle[$formationNr],$formationCardTitle[$formationNr])))) ? "\n \t {$formationCardTitle[$formationNr]}: ": "");
         
-        echo $formationTitle[$formationNr]; ?></th><th class='<?=$query['ntn']?>'><?=$query['ntn']?></th><th><?=htmlspecialchars($query['F1']??"", ENT_QUOTES, 'UTF-8')?></th><th class='<?=$query['ntn']?> pointsColumn'><?=$FormationCost[$formationNr]??0?></th></tr>                    
+        echo $formationTitle[$formationNr]; ?></th><th class='<?=$query['ntn']?>'><?=$query['ntn']?></th><th><?=htmlspecialchars($currentFormationCode, ENT_QUOTES, 'UTF-8')?></th><th class='<?=$query['ntn']?> pointsColumn'><?=$FormationCost[$formationNr]??0?></th></tr>                    
         </THEAD>
         <TBODY>   
         <?php
@@ -595,6 +595,7 @@ if (!isset($formationCardTitle[$formationNr])) {
 
                 list($platoonOptionHeadersChanged, $platoonOptionChanged) = platoonOptionChangedAnalysis($row, $platoonOptionHeaders,$platoonOptionOptions);
 
+                $configHTML = $currentConfig = $optionsHTML = $cardsHTML = $formationCardHTML = ""; $configCost = 0;
                 foreach ($platoonConfigChanged as $row3) {
                     
                         if (($row["platoon"]==$row3["platoon"])&&isset($query[$currentBoxInFormation . "c"])&&($row3["shortID"] === $query[$currentBoxInFormation . "c"])) {
@@ -777,7 +778,7 @@ $formationCards = [];
 <br>
     <table class="arsenal list" style='page-break-inside:avoid;'>
         <THEAD>
-            <tr><th class='<?=$query['ntn']?>'><?php foreach ($Support as $row) echo $row["title"]; mysqli_data_seek($Support ,0); ?></th><th class='<?=$query['ntn']?>'><?=$query['ntn']?></th><th></th><th class='<?=$query['ntn']?>'><?=$FormationCost[$formationNr]??0?></th></tr>                    
+            <tr><th class='<?=$query['ntn']?>'><?php foreach ($Support as $row) echo $row["title"]; mysqli_data_seek($Support ,0); ?></th><th class='<?=$query['ntn']?>'><?=$query['ntn']?></th><th></th><th class='<?=$query['ntn']?>'><?=($FormationCost[$formationNr]??0) + ($FormationCost[$formationNr + 1]??0) + ($FormationCost[$formationNr + 2]??0)?></th></tr>                    
         </THEAD>
         <TBODY>   
         <?php
@@ -800,6 +801,7 @@ $formationCards = [];
                 $platoonConfigChanged = configChangedGenerate($row, $platoonConfig);
                 list($platoonOptionHeadersChanged, $platoonOptionChanged) = platoonOptionChangedAnalysis($row, $platoonOptionHeaders,$platoonOptionOptions);
 
+                $configHTML = $currentConfig = $optionsHTML = $cardsHTML = $formationCardHTML = ""; $configCost = 0;
                 foreach ($platoonConfigChanged as $row3) {
                     if (($row["platoon"]==$row3["platoon"])&&isset($query[$currentBoxInFormation . "c"])&&($row3["shortID"] === $query[$currentBoxInFormation . "c"])) {
                         $cardsHTML = "";
@@ -857,9 +859,9 @@ if ($bbEval) {
         WHERE Book = '{$bookTitle}'
     ORDER BY platoon, relevance  desc");
 }
+$formationNr+=1; // the builder reserves this index even without Black Box
 if ((isset($BBSupport_DB)&&$BBSupport_DB->num_rows > 0)&&$bbEval) { //  BB support 
 
-$formationNr+=1;
 $currentFormation="BlackBox";
 
 
@@ -915,7 +917,7 @@ $currentFormation="BlackBox";
         foreach ($BBSupport_DBformation as $row4) {
             if ($row4["platoon"] == $row["platoon"]) {
                 $sqlTempStatement .= ((!empty($sqlTempStatement))?" OR ":"") . "cmdCardFormationMod.formation LIKE '". $row4["formation"] . "'";
-                if (empty($row["formation"])) {
+                if (empty($BBSupport_DBUsed[$key]["formation"])) {
                     $BBSupport_DBUsed[$key]["formation"] = $row4["formation"];
                 } else {
                     $BBSupport_DBUsed[$key]["formation"] .= $row4["formation"];
@@ -985,6 +987,7 @@ $platoonConfig = $conn->query(
             $platoonsInForce[$platoonIndex]["platoonIndex"] = $platoonIndex;
             $platoonsInForce[$platoonIndex]["title"] = $row["title"];
             $platoonsInForce[$platoonIndex]["Nation"] = $row["Nation"];
+            $configHTML = $currentConfig = $optionsHTML = $cardsHTML = $formationCardHTML = ""; $configCost = 0;
             foreach ($platoonConfig as $row3) {
                 if (($row["platoon"]==$row3["platoon"])&&isset($query[$currentBoxInFormation . "c"])&&($row3["shortID"] === $query[$currentBoxInFormation . "c"])) {
                     $cardsHTML = "";
@@ -996,7 +999,7 @@ $platoonConfig = $conn->query(
                     list($cardImage, $cardsHTML) = printPlatoonUnitCardHTML($unitCards, $row, $query, $platoonCardMod, $attachmentsInForce, $CardsInList, $currentBoxInFormation, $platoonIndex);
                     list($configCost, $currentConfig) = configPrintHTML($row3, $platoonIndex, $weaponsTeamsInForce, $attachmentsInForce, $platoonCardMod);
 // ------------------- image print -----------
-                    list($temp1,$optionsHTML) = printBoxImageAndGeneratePlatoonOptionsHTML($platoonOptionHeadersChanged, $platoonOptionChanged, $row, $row3, $query, $weaponsTeamsInForce, $attachmentsInForce, $platoonIndex, $currentFormation, $cardImage, $platoonCardMod);
+                    list($temp1,$optionsHTML) = printBoxImageAndGeneratePlatoonOptionsHTML($platoonOptionHeadersChanged, $platoonOptionChanged, $row, $row3, $query, $weaponsTeamsInForce, $attachmentsInForce, $platoonIndex, $currentFormation, $cardImage, $platoonCardMod, $currentBoxInFormation);
 //------- check if the formation have cards for the box --------------
                     $formationCardHTML = printFormationCardsHTML($formationCards, $formationCardTitle, $formationNr, $platoonIndex, $currentBoxNr, $platoonCardMod, $row, $row3, $query, $CardsInList, $platoonsInForce, $attachmentsInForce);
                     // ------------ platoon cards (pioneer etc.)
@@ -1074,9 +1077,11 @@ $cardPlatoonIndex = 0;
                     if (isset($row["cardNr"])&&($row["cardNr"] == $value["cardNr"])) {
                         $platoonsInForce[$platoonIndex]["title"] = $value["title"];
                         $row["configChange"] = $value["configChange"];
+                        $row["unitType"] = $value["unitType"];
                     } elseif (!isset($row["cardNr"])) {
                      $platoonsInForce[$platoonIndex]["title"] = $value["title"];
                      $row["configChange"] = $value["configChange"];
+                     $row["unitType"] = $value["unitType"];
                     }
                 }
             }
@@ -1108,6 +1113,7 @@ $cardPlatoonIndex = 0;
             $platoonConfigChanged = configChangedGenerate($row, $platoonConfig);
             list($platoonOptionHeadersChanged, $platoonOptionChanged) = platoonOptionChangedAnalysis($row, $platoonOptionHeaders,$platoonOptionOptions);
 
+            $configHTML = $currentConfig = $optionsHTML = $cardsHTML = $formationCardHTML = ""; $configCost = 0;
             foreach ($platoonConfigChanged as $row3) {
                 if (($row["platoon"]==$row3["platoon"])&&($row3["shortID"] === $row["shortID"])) {
                     $cardsHTML = "";
@@ -1117,7 +1123,7 @@ $cardPlatoonIndex = 0;
                     $row["teams"] = $row3["teams"];
                     $row["sections"] = $row3["sections"];
                     printPlatoonCardHTML($platoonCards, $row, $query, $currentBoxInFormation, $platoonIndex, $platoonCardChange, $platoonCardMod, $CardsInList, $platoonsInForce, $formationCardTitle, $attachmentsInForce);
-                    list($cardImage, $cardsHTML) = printPlatoonUnitCardHTML($unitCards, $row, $query, $formationCardTitle, $attachmentsInForce, $CardsInList, $currentBoxInFormation, $platoonIndex);
+                    list($cardImage, $cardsHTML) = printPlatoonUnitCardHTML($unitCards, $row, $query, $platoonCardMod, $attachmentsInForce, $CardsInList, $currentBoxInFormation, $platoonIndex);
                     list($configCost, $currentConfig) = configPrintHTML($row3, $platoonIndex, $weaponsTeamsInForce, $attachmentsInForce, $platoonCardMod);
 // ------------------- image print -----------
                     list($temp1,$optionsHTML) = printBoxImageAndGeneratePlatoonOptionsHTML($platoonOptionHeadersChanged, $platoonOptionChanged, $row, $row3, $query, $weaponsTeamsInForce, $attachmentsInForce, $platoonIndex, $currentFormation, $cardImage, $platoonCardMod);
@@ -1163,7 +1169,7 @@ $boxAllHTML[$currentBoxInFormation] .= "<tr><td>".$currentConfig. $optionsHTML .
  // ------- cards ----------
 
  if  (isset($forceCard)) { // ------- cards ----------
-    if (($forceCards->num_rows > 0)) {
+    if ((($forceCards->num_rows??0) > 0)) {
         $temp = $forceCards->num_rows;
         foreach($forceCard as $row){
             foreach ($forceCards as $key5 => $row5) {
@@ -1299,7 +1305,7 @@ $attachmentsInForce[$key]["attachment"] = "attachment";
     }
 
     $platoonsInForce = array_merge($platoonsInForce , $attachmentsInForce); // could add $attachmentCardMod but not working i guess
-    $tempArr = array_unique(array_column($platoonsInForce, "title"));
+    $tempArr = array_unique(array_map(function($p) { return $p["title"] ?? json_encode($p["code"] ?? ""); }, $platoonsInForce));
 
     $platoonsInForce = array_intersect_key($platoonsInForce,$tempArr); 
     //$platoonsInForce = array_unique($platoonsInForce, SORT_REGULAR);
@@ -1495,7 +1501,7 @@ if ($images instanceof mysqli_result) {
 </div>
     <div><?php //------- weapons ----------?>
 <?php            
-$weaponsTeamsInForce =array_unique($weaponsTeamsInForce);
+$weaponsTeamsInForce = array_intersect_key($weaponsTeamsInForce, array_unique(array_map(function($team) { return strtolower($team??""); }, $weaponsTeamsInForce)));
             
 if (isset($weapons)&&$weapons->num_rows > 0) {
 
@@ -1510,7 +1516,7 @@ foreach ($weaponsTeamsInForce as $row1) if (( $row1 <> "")&&( $row1 <> "Komissar
     $waponsRow=array();
     $weaponsPerTeam=2;
     foreach ($weapons as $key => $row2) 
-        if ( $row1 === $row2["team"]) {
+        if ( strtolower($row1) === strtolower($row2["team"]??"")) {
             $weaponsRow[$key]=$row2;
             $weaponsPerTeam++;
             $teamImage = $row2["image"];
@@ -1532,7 +1538,7 @@ foreach ($weaponsTeamsInForce as $row1) if (( $row1 <> "")&&( $row1 <> "Komissar
     if (isset($weaponsRow)) {
 
         foreach ($weaponsRow as $row2) {
-        if ( ($row1 === $row2["team"])||isset($row2["teams"])&&($row1 === $row2["teams"]) ) {
+        if ( (strtolower($row1) === strtolower($row2["team"]??""))||isset($row2["teams"])&&(strtolower($row1) === strtolower($row2["teams"])) ) {
                     
                     foreach ($rules as $row3) {
                         if (isset($row2["notes"])&&$row2["notes"] != ""&&isset($row3["name"])&&is_numeric(strrpos(strtoupper($row2["notes"]), strtoupper($row3["name"]),-1))) {
@@ -1703,7 +1709,7 @@ for (var i = 0; i < linkElements.length; i++) {
         }
 
 
-setTimeout(function() { shrinkImagesForPrint(); }, 10);
+window.addEventListener('load', shrinkImagesForPrint);
 
     function togglePoints(element) {
         // Get the total points div
