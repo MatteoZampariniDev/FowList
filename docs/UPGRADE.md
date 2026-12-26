@@ -2,9 +2,9 @@
 
 This guide takes a running installation from commit `66b3574` (branch `main`, "Clear database
 connection variables") to the version that contains the review fixes. It is written for the person
-who runs the servers. The people who prepared the fixes had no access to the live servers, their
-databases or their configuration, so every statement about production below is either read from the
-code or marked as something to check.
+who runs the servers. The fixes were written and checked by AI agents. Neither they nor the person
+who ran them had access to the live servers, their databases or their configuration, so every
+statement about production below is either read from the code or marked as something to check.
 
 The repository holds three applications that are upgraded together:
 
@@ -45,8 +45,8 @@ installation, upgrade that one first.
 1. Ask the people who edit data in the admin panel to finish their work. Back up all files and
    all databases to a place outside the web root (section 3.2). Never copy this first backup back
    as a whole: it holds the exposed files and the old passwords.
-2. Delete the unused files on the server: the list in section 4, step 5, and
-   `ty/fowlistadministration/generatepw.php` (section 2, step 1).
+2. Delete the unused files on the server: the list in section 4, step 5,
+   `ty/fowlistadministration/generatepw.php` and `listPrintGetPDF.php` (section 2, step 1).
 3. Delete every `sess_*` file in `ty/sessions_tmp/`, then upload the new
    `ty/sessions_tmp/.htaccess` (section 2, step 2; section 4, step 2, says where the new files
    come from).
@@ -117,8 +117,8 @@ Tested, on a throwaway copy that never touched a live system:
   | PHP warnings and notices logged | 325 | 34 | 315 | 33 |
   | SQL errors | 0 | 0 | 0 | 0 |
 
-  About two thirds of the answers differ from `main`. They were compared one by one with the
-  intended changes, and none was found to be a regression.
+  About two thirds of the answers differ from `main`. They were compared with the intended
+  changes in two rounds while the fixes were made, and no regression was left.
 - 50 findings are critical or high. 10 are closed by deleting the file, 3 need new credentials
   (section 2), 37 are fixed in code. For 34 of those 37 a recorded run (a request on PHP 7.4, or
   for two of them a headless browser on a test page) shows the defect on `main` and its absence
@@ -148,9 +148,10 @@ panel to finish first: step 2 logs them out, and an edit in progress is lost.
    this copy "before section 2". It holds the exposed files and the old passwords, so never copy
    it back as a whole. When section 2 is done, make the backups of section 3.2 again: that second
    copy is the one section 7 uses.
-1. **Delete the unused files on the server now**: every file listed in section 4, step 5, and
-   `ty/fowlistadministration/generatepw.php`. Nothing in the running version uses them, so
-   nothing stops working. Why now:
+1. **Delete the unused files on the server now**: every file listed in section 4, step 5,
+   `ty/fowlistadministration/generatepw.php` and `listPrintGetPDF.php`. No page of the running
+   version uses or links to them, so nothing stops working, unless you open the PDF page by its
+   address yourself. Why now:
    - `manage_table.php` and `ty/manage_table.php` show database tables to any visitor, without a
      login. Treat the tables of both sites as possibly read, the user accounts included (addresses
      and password hashes). Passwords set through the old reset page of the main site are stored as
@@ -160,6 +161,14 @@ panel to finish first: step 2 logs them out, and an edit in progress is lost.
    - `generatepw.php` adds an admin panel account, with the name and password written in the
      file, each time anyone opens it. The new version of this file answers 404 in a browser and
      only runs from the command line.
+   - `listPrintGetPDF.php` builds a shell command from the address a visitor sends, without
+     escaping it. The page stops with an error unless a `vendor/` folder is on the server. If
+     one is there, a visitor may be able to run commands on the server. Delete the file even if
+     you use the page: the new version passes the address safely, and you put it back with the
+     upgrade (section 4, step 4). If a `vendor/` folder is there, also look in the web root for
+     files you do not know before you make the second backup, and change every database password
+     in `sqlServerinfo.php`, `ty/sqlServerinfo.php` and `ty/fowlistadministration/api/db.php` as
+     in step 3, also one that was never in the repository.
 2. **Delete the PHP session files of the admin panel**: every file named `sess_*` in
    `ty/sessions_tmp/`. Three such files were committed to the public repository. A session id in
    them that is still valid lets anyone use the admin panel as that user. Deleting them logs the
@@ -167,9 +176,10 @@ panel to finish first: step 2 logs them out, and an edit in progress is lost.
    to the server, so that new session files cannot be downloaded.
 3. **Change these credentials**, if any of them is still in use. The values are not repeated here.
    - The database password in `sqlServerinfo.php`, line 23.
-   - Four database passwords of the second site that are readable in the history (commit
-     `a400af1`, file `ty/sqlServerinfo.php`): the periods `TY`, `AT` and `CpC`, and the user
-     database. The `TY` password was also in `ty/fowlistadministration/api/db.php`.
+   - Four database passwords of the second site that are readable in the history (the file
+     `ty/sqlServerinfo.php` as it stood before commit `66b3574` emptied it, for example at
+     commit `a400af1`): the periods `TY`, `AT` and `CpC`, and the user database. The `TY`
+     password was also in `ty/fowlistadministration/api/db.php`.
    - The admin panel password that was written in `ty/fowlistadministration/generatepw.php` in
      earlier commits, and the password of every panel account created with it.
    - The Cloudflare Turnstile secret key in `register.php` and `ty/register.php`, line 27, and the
@@ -424,8 +434,8 @@ with the ones of the repository, and the sites could no longer connect.
   that happened, raise both numbers by one more. If your server already has a higher number,
   raise yours by one instead of copying the file. Old scripts against new pages is the one
   combination that was not tested.
-- Do not copy `listPrintGetPDF.php` unless you use it (step 5). If you deleted it, leave it
-  deleted.
+- `listPrintGetPDF.php`: the old version is deleted (section 2). Copy the new one only if you
+  use the page (step 5); otherwise leave it deleted.
 - `ty/sessions_tmp/.htaccess` is new. The folder `ty/sessions_tmp/` must stay on the server and
   stay writable by PHP: the admin panel keeps its sessions there.
 - The folder `docs/` holds this guide. It is not needed on the server. If you upload it, upload
@@ -434,7 +444,7 @@ with the ones of the repository, and the sites could no longer connect.
 ### Step 5. Delete the removed files on the server
 
 If you already deleted these files in section 2, only check that none of them is on the server
-again, `listPrintGetPDF.php` included.
+again. For `listPrintGetPDF.php` see the end of this step.
 
 These files are gone from the repository because each one is unused and either broken or open to
 abuse (no login check, SQL built from the address bar, a table editor without access control, a
@@ -470,10 +480,12 @@ The whole folder `ty/export/` (12 files: old copies of `functions`, `index`, `li
 
 `ty/error_log` and the 3 files `ty/sessions_tmp/sess_*` are no longer tracked either. On the server, delete the session files (section 2). The error log may stay, as long as it is not served (section 2); it is listed in `.gitignore` now.
 
-Also delete, if you do not use it: `listPrintGetPDF.php`. Nothing in the application links to it.
-It starts one `wkhtmltopdf` process per request for any visitor, if that program is installed.
-Before this version it stopped with an error unless a `vendor/` folder was on the server, so it may
-start working after the upgrade without anyone having asked for it.
+`listPrintGetPDF.php` is still in the repository, in a corrected form. The old version must not
+stay on the server (section 2, step 1). Copy the new one only if you use the page: nothing in the
+application links to it, and it starts one `wkhtmltopdf` process per request for any visitor, if
+that program is installed. The old version stopped with an error unless a `vendor/` folder was on
+the server. The new one does not need that folder, so it may start working after the upgrade
+without anyone having asked for it.
 
 ### Step 6. `.htaccess`
 
@@ -539,7 +551,7 @@ applies, on the second site.
 | 15 | Admin panel, only if you rebuild anyway: **this deletes and refills live tables.** Dump that period's database immediately before. Choose the period whose database is named in `db.php`, the only one the button worked on before, then "Rebuild Live Tables" | "rebuilt N tables". If you have no copy to test on, skip this check |
 | 16 | Admin panel: log in as a user who is not the administrator | Tables marked accessible can be opened and edited as before. Other tables answer "Invalid table" |
 | 17 | Look at the PHP error log of each site after these steps | No "Fatal error" lines. One "Failed login" line for the wrong password of check 4. If that line is missing, logging is off (section 3.1) |
-| 18 | Open `/error_log`, `/connection.log`, `/ty/error_log`, `/ty/sessions_tmp/` plus the name of an existing session file, `/manage_table.php`, `/ty/manage_table.php`, `/ty/fowlistadministration/generatepw.php`, and `/docs/UPGRADE.md` if you uploaded it | 403 or 404 for every one. If check 17 found a log file under another name inside a web folder, open its address too. If whole pages answer 500 right after an `.htaccess` change, undo that change |
+| 18 | Open `/error_log`, `/connection.log`, `/ty/error_log`, `/ty/sessions_tmp/` plus the name of an existing session file, `/manage_table.php`, `/ty/manage_table.php`, `/ty/fowlistadministration/generatepw.php`, `/listPrintGetPDF.php` unless you copied its new version on purpose, and `/docs/UPGRADE.md` if you uploaded it | 403 or 404 for every one. If check 17 found a log file under another name inside a web folder, open its address too. If whole pages answer 500 right after an `.htaccess` change, undo that change |
 
 ## 6. What behaves differently
 
@@ -555,6 +567,11 @@ an editor can notice.
 - When several accounts share one address, a reset changes the account with the lowest id only,
   and the mail names its user name. Before, one reset changed the password of all of them.
 - The reset form says the same thing whether or not the address is known.
+- The reset mail of the second site still links to the reset page of the main site
+  (`https://fowlist.com/reset_password.php`), as before. That works when both sites use the same
+  user database. If yours do not, check 11 of section 5 fails on the second site with "Invalid or
+  expired token.": change the address in `ty/send_reset_link.php`, line 44, to the reset page of
+  the second site, and keep `?token=$token` at its end.
 - After a wrong password the answer is delayed by one second and the attempt is written to the
   error log.
 - Saving or updating a list without being logged in is refused with a message. Before, such
@@ -626,7 +643,8 @@ an editor can notice.
 
 Copy the backed-up files over the web root again, with these exceptions. Do **not** copy back:
 
-- the files deleted in section 4, step 5, and `ty/fowlistadministration/generatepw.php`;
+- the files deleted in section 4, step 5, `ty/fowlistadministration/generatepw.php` and
+  `listPrintGetPDF.php` (the old version of the PDF page must not return);
 - `ty/.htaccess` and the folder `ty/sessions_tmp/` (keep the new `.htaccess` files; the backup
   may also hold old session files);
 - the `.htaccess` in the web root, if you added the log rule to it (section 4, step 6);
@@ -774,11 +792,15 @@ Deleted (31): see section 4, step 5.
 
 ## 9. Known gaps
 
-- Thirteen confirmed findings are not fixed. Four need new credentials (section 2). Six sit in
+- Thirteen confirmed findings are not fixed. Four need new credentials (section 2). Five sit in
   command card code of the second site that could not be run without its database, where a wrong
-  fix would change saved card selections. Three are choices for the site owner: the default of the
-  display preference, a login limiter for the admin panel, and an `.htaccess` for the main site.
-  The pull request lists them.
-- Forty-nine further observations of the review could not be confirmed either way and were left
-  alone.
+  fix would change saved card selections. One of these five, the database used for the settings of
+  a force card, is probably closed by a change made for another finding; that was not run. One
+  affects both sites: after a card platoon that can be taken more than once, the selection of a
+  later card platoon can be lost; a fix would break links already saved. Three are choices for the
+  site owner: the default of the display preference, a login limiter for the admin panel, and an
+  `.htaccess` for the main site. The pull request lists them.
+- Forty-nine further observations of the review could not be confirmed either way. They were not
+  worked on as findings; a few are covered by changes made for others (the shell command of the
+  PDF page is one).
 - The checks named under "Not tested" in section 1.
