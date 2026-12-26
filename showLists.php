@@ -26,7 +26,7 @@ if (!isset($listconn)) {
 <!DOCTYPE html>
 <html>
 <head>
-    <title><?=$_SESSION['username']??""?>'s Lists</title>
+    <title><?=htmlspecialchars($_SESSION['username'] ?? '', ENT_QUOTES, 'UTF-8')?>'s Lists</title>
     <link rel="icon" type="image/x-icon" href="/img/cardSmall.svg">
     <link rel='stylesheet' href="css/menu.css?v=<?=$cssVersion?>">
     <link rel='stylesheet' href='css/nations.css?v=<?=$cssVersion?>'>
@@ -69,7 +69,7 @@ if (is_valid_positive_user_id($_SESSION['user_id'] ?? '') && !empty($_SESSION['u
         "SELECT * 
         FROM saved_lists 
         WHERE user_id=?
-        AND (url NOT LIKE '%pd=TY%' AND url NOT LIKE '%pd=CpC%')
+        AND (url NOT LIKE '%pd=TY%' AND url NOT LIKE '%pd=AT%' AND url NOT LIKE '%pd=CpC%')
         ORDER by saveDate DESC, name");
     $results->execute([$userID]);
 

@@ -64,14 +64,6 @@ function cardConfigHTML($cardItem,$cardItemNumbers) {
     ob_start();
 
     ?>
-        <?php if (!$cardItem["limited"]): ?>
-            <select name='<?=$cardItem["code"]?>' id='fCd-<?=$cardItem["code"]?>ddown1' class="configBox">
-            <?php for ($i=0; $i < ($cardItemNumbers>12?12:$cardItemNumbers)+5; $i++): ?>
-                <option <?=($cardItemNumbers==$i??false)?"selected":""?>  value="<?=$i?>" cost="<?=$i*($cardItem["price"]??$cardItem["cost"])?>"><?=$i?> cards (<?=$i*($cardItem["price"]??$cardItem["cost"])?> points)</option>
-            <?php endfor ?>
-            </select>
-
-        <?php endif ?>
         <span class='left'><?=$cardItem["notes"]?></span>
         <div class='Points'>
             <div>
@@ -89,6 +81,7 @@ function boxOptionPrintHTML($platoonInBox,$boxPositionID) {
     if (!empty($platoonInBox["Options"])): ?>
         <div class="optionBox">
         <?php foreach ($platoonInBox["Options"] as $optionNr => $options):
+            if (empty($options["dDAlternatives"])) { continue; }
             if (count($options["dDAlternatives"])>1) { ?>
                 <?=$options["description"]?>
                 <br>

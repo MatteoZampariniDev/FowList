@@ -12,7 +12,7 @@ if (!isset($pdo)) {
         logConnectionEvent("PDO user Connection established");
     } catch(PDOException $e) {
         $pdo = null;
-        echo "<!--". "User DB Connection failed: " . $e->getMessage() . "-->";
+        error_log("User DB Connection failed: " . $e->getMessage());
         // Log connection error
         logConnectionEvent("PDO user Connection failed: " . $e->getMessage());
     }

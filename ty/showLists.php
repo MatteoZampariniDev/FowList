@@ -26,7 +26,7 @@ if (!isset($listconn)) {
 <!DOCTYPE html>
 <html>
 <head>
-    <title><?=$_SESSION['username']??""?>'s Lists</title>
+    <title><?=htmlspecialchars($_SESSION['username'] ?? '', ENT_QUOTES, 'UTF-8')?>'s Lists</title>
     <link rel="icon" type="image/x-icon" href="/img/cardSmall.svg">
     <link rel='stylesheet' href="css/menu.css?v=<?=$cssVersion?>">
     <link rel='stylesheet' href='css/nations.css?v=<?=$cssVersion?>'>
@@ -69,8 +69,8 @@ if (isset($_SESSION['username'])) {
         "SELECT * 
         FROM saved_lists 
         WHERE user_id=?
-        AND (url LIKE '%pd=TY%' OR url LIKE '%pd=CpC%')
-        ORDER by url, name");
+        AND (url LIKE '%pd=TY%' OR url LIKE '%pd=AT%' OR url LIKE '%pd=CpC%')
+        ORDER by REPLACE(url, '%20', ' '), name");
     $results->execute([$userID]);
 
     $listArray = generateListArray($results, $listconn,$Periods);

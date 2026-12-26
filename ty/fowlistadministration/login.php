@@ -32,7 +32,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $error = "Fel användarnamn eller lösenord.";
             }
-        } catch (PDOException $e) {
+        } catch (Throwable $e) {
             // ÄNDRAT: logga det riktiga felet server-side, visa bara ett generiskt meddelande för användaren
             error_log("Login PDOException: " . $e->getMessage());
             $error = "Ett internt fel uppstod. Försök igen senare.";

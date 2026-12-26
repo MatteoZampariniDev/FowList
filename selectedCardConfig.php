@@ -26,7 +26,8 @@ $query["pd"] = $info["pd"] ?? "";
 if ($codes) {
     include_once "sqlServerinfo.php";
     include "htmlFunctions.php";
-    $placeholders = "'" . implode("','", $codes) . "'";
+    $esc = fn($v) => $conn->real_escape_string((string)$v);
+    $placeholders = "'" . implode("','", array_map($esc, (array)$codes)) . "'";
 
     // Query for the platoonconfig table
     $cardQuery = 
@@ -40,6 +41,9 @@ try {
 
     $cardItems = queryToItems($cardQuery, $conn);
 
+    if ($cardItems && !$cardItems[0]["limited"]) {
+        $cardItems[0]["totalPrice"] = $cardItems[0]["price"] * (int)($data['numbers']??1);
+    }
     $html = cardConfigHTML($cardItems[0],$data['numbers']??1);
 
     // Return the result as JSON
@@ -51,9 +55,10 @@ try {
 
 } catch (Exception $e) {
     // Handle exceptions and errors
+    error_log($e->getMessage());
     echo json_encode([
         'success' => false,
-        'error' => $e->getMessage()
+        'error' => 'Database error'
     ]);
 }
         

@@ -38,7 +38,7 @@ $query[$formationNr . "-Card"] = $platoonInfo['formCard']??"";
 $query["pd"] = $platoonInfo["pd"]??"";
 $cardNr = $platoonInfo['cardNr']??null;
 
-$type = $platoonInfo["currentFormation"];
+$type = $platoonInfo["currentFormation"]??"";
 
 $BoxInSection[$platoon] = [
     "platoon" => $platoon,
@@ -61,8 +61,11 @@ if (!empty($platoon)) {
     include_once "sqlServerinfo.php";
     include "functions.php";
     include "htmlFunctions.php";
-    $placeholders = is_array($platoon)?"'" . implode("','", $platoon) . "'":"'$platoon'";
-    $bookPlaceholders = is_array($book)?"'" . implode("','", $book) . "'":"'$book'";
+    $esc = fn($v) => $conn->real_escape_string((string)$v);
+    $placeholders = "'" . implode("','", array_map($esc, (array)$platoon)) . "'";
+    $bookPlaceholders = "'" . implode("','", array_map($esc, (array)$book)) . "'";
+    // From here on these are used only inside SQL text; $BoxInSection and $query keep the raw values
+    list($book, $formation, $cardNr, $unitType) = array_map($esc, [$book, $formation, $cardNr, $unitType]);
 
     // Query for the platoonconfig table
     $platoonConfigQuery = " SELECT * 
@@ -183,6 +186,8 @@ try {
         }
     }
 
+    $platoonOptionHeaders = [];
+    $platoonOptionOptions = [];
     $platoonOptionQuery= $conn->query(
         "SELECT  * 
          FROM    platoonoptionsnew
@@ -285,9 +290,10 @@ $html = ob_get_clean();
 
 } catch (Exception $e) {
     // Handle exceptions and errors
+    error_log($e->getMessage());
     echo json_encode([
         'success' => false,
-        'error' => $e->getMessage()
+        'error' => 'Database error'
     ]);
 }
         

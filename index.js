@@ -19,11 +19,16 @@ function properRound(value) {
  
 
 function updateURL(newUrl) {
-    window.history.pushState({}, '', newUrl);
+    window.history.replaceState({}, '', newUrl); // no popstate handler: an extra entry would only make Back change the address bar
     // Update the hidden input with the new URL
     const hiddenUrlInput = document.getElementById('updated_url');
     if (hiddenUrlInput) {
         hiddenUrlInput.value = newUrl;
+    }
+    // Logging in or out reloads this address, so it has to carry the current selections
+    const loginForm = document.getElementById('loginForm');
+    if (loginForm) {
+        loginForm.action = newUrl;
     }
 }
 
@@ -49,14 +54,15 @@ function clearParameterAndSubmit(param, form) {
 /**
  * Removes empty fields from a GET form before submission
  * @param {HTMLFormElement} form 
+ * @returns {HTMLElement[]} The fields disabled here, for callers that stay on the page
  */
 function cleanEmptyFieldsBeforeSubmission(form) {
-    const inputs = form.querySelectorAll('input, select, textarea');
+    const inputs = Array.from(form.querySelectorAll('input, select, textarea'))
+        .filter(input => !input.disabled && input.value.trim() === "");
     inputs.forEach(input => {
-        if (input.value.trim() === "") {
-            input.disabled = true; // Disable empty fields so they're not included
-        }
+        input.disabled = true; // Disable empty fields so they're not included
     });
+    return inputs;
 }
 
 function resetDropdownAndSubmit() {
@@ -103,29 +109,30 @@ function updateCostCalculation(selectedPlatoon) {
     const oldFormationPoints = parseInt(formationPoints.innerText);
     let newFormationPoints =0;
     let newForcePoints = 0;
+    const lastPrice = parseInt(selectedPlatoon.getAttribute("lastPrice")) || 0; // what the totals already include for this platoon
     if (selectedPlatoon.parentElement.querySelector("input[platoonCheckbox]")) {
         if (selectedPlatoon.parentElement.querySelector("input[platoonCheckbox]").checked) {
             const points = selectedPlatoon.closest(".box").querySelector(".Points").querySelector("div");
-            const thesePoints = parseInt(points.innerText);
-            newFormationPoints = oldFormationPoints + thesePoints;
-            newForcePoints = oldForcePoints + thesePoints;
+            const thesePoints = parseInt(points.innerText) || 0;
+            newFormationPoints = oldFormationPoints - lastPrice + thesePoints;
+            newForcePoints = oldForcePoints - lastPrice + thesePoints;
             selectedPlatoon.setAttribute("lastPrice", thesePoints);
         } else {
-            const thesePoints = parseInt(selectedPlatoon.getAttribute("lastPrice"));
-            newFormationPoints = oldFormationPoints - thesePoints;
-            newForcePoints = oldForcePoints - thesePoints;
+            newFormationPoints = oldFormationPoints - lastPrice;
+            newForcePoints = oldForcePoints - lastPrice;
+            selectedPlatoon.setAttribute("lastPrice", 0);
         }
     } else if (selectedPlatoon.parentElement.querySelector("input[fCardCheckbox]")) {
         if (selectedPlatoon.parentElement.querySelector("input[fCardCheckbox]").checked) {
             const points = selectedPlatoon.closest(".box").querySelector(".Points").querySelector("div");
-            const thesePoints = parseInt(points.innerText);
-            newFormationPoints = oldFormationPoints + thesePoints;
-            newForcePoints = oldForcePoints + thesePoints;
+            const thesePoints = parseInt(points.innerText) || 0;
+            newFormationPoints = oldFormationPoints - lastPrice + thesePoints;
+            newForcePoints = oldForcePoints - lastPrice + thesePoints;
             selectedPlatoon.setAttribute("lastPrice", thesePoints);
         } else {
-            const thesePoints = parseInt(selectedPlatoon.getAttribute("lastPrice"));
-            newFormationPoints = oldFormationPoints - thesePoints;
-            newForcePoints = oldForcePoints - thesePoints;
+            newFormationPoints = oldFormationPoints - lastPrice;
+            newForcePoints = oldForcePoints - lastPrice;
+            selectedPlatoon.setAttribute("lastPrice", 0);
         }
     }
 
@@ -177,8 +184,17 @@ function updateLimitedCardPrerequisites() {
 }
 
 
+/**
+ * Frees or disables the Warrior and Limited cards of the whole page, for use after a platoon was added or removed.
+ */
+function refreshUniqueCards() {
+    const warriors = Array.from(document.querySelectorAll("input[type='checkbox'][prerequisite*='Warrior']"));
+    const warriorChecked = warriors.some(cb => cb.checked);
+    warriors.forEach(cb => { cb.disabled = warriorChecked && !cb.checked; });
+    updateLimitedCardPrerequisites();
+}
+
 function updatePrerequisites(selectedPlatoon) {
-    const allPlatoonCheckboxes = Array.from(document.querySelectorAll('input[platoonCheckbox]'));
     const allWarriorCheckboxes = Array.from(
         document.querySelectorAll("input[type='checkbox'][prerequisite*='Warrior']")
     );
@@ -187,28 +203,7 @@ function updatePrerequisites(selectedPlatoon) {
     );
     let prerequisitesChanged = false;
 
-    // 🔹 PASS 1: Build blocker map — only scan if current platoon actually has Block rules
-    const blockers = new Map();
-    const hasBlockRules = allConfigItems.some(
-        item => item.getAttribute("prerequisite")?.includes("Block")
-    );
-    if (hasBlockRules) {
-        document.querySelectorAll('.selectedPlatoon, .selectedCard').forEach(selected => {
-            selected.querySelectorAll("input[type='checkbox'], select[class*='Option']").forEach(configItem => {
-                const prerequisite = configItem.getAttribute("prerequisite");
-                if (prerequisite && prerequisite.includes("Block")) {
-                    const blockCodes = prerequisite.split("Block|")[1]
-                        .split(/[,|]/).map(code => code.trim()).filter(Boolean);
-                    blockCodes.forEach(code => {
-                        if (!blockers.has(code)) blockers.set(code, []);
-                        blockers.get(code).push({ source: configItem, sourceId: configItem.id });
-                    });
-                }
-            });
-        });
-    }
-
-    // 🔹 PASS 2: Process each config item's prerequisite rules
+    // 🔹 Process each config item's prerequisite rules
     allConfigItems.forEach(configItem => {
         const prerequisite = configItem.getAttribute("prerequisite");
         if (!prerequisite || prerequisite === "0") return;
@@ -234,30 +229,12 @@ function updatePrerequisites(selectedPlatoon) {
                 }
             }
         }
-
-        // 🔹 Handle "Block" Logic
-        if (prerequisite.includes("Block")) {
-            const blockCodes = prerequisite.split("Block|")[1]
-                .split(/[,|]/).map(code => code.trim()).filter(Boolean);
-
-            blockCodes.forEach(code => {
-                const targetCheckbox = allPlatoonCheckboxes.find(cb => cb.value === code);
-                if (targetCheckbox) {
-                    const activeBlockers = blockers.get(code)?.filter(b => b.source.checked) || [];
-                    const shouldBeDisabled = activeBlockers.length > 0;
-
-                    if (targetCheckbox.disabled !== shouldBeDisabled) {
-                        targetCheckbox.disabled = shouldBeDisabled;
-                        prerequisitesChanged = true;
-                        if (shouldBeDisabled && targetCheckbox.checked) {
-                            targetCheckbox.checked = false;
-                            targetCheckbox.dispatchEvent(new Event('change'));
-                        }
-                    }
-                }
-            });
-        }
     });
+
+    // 🔹 Handle "Block" Logic — only if the current platoon actually has Block rules
+    if (allConfigItems.some(item => item.getAttribute("prerequisite")?.includes("Block"))) {
+        applyAllBlockPrerequisites();
+    }
 
     // 🔹 Handle Global Warrior Logic — scan ALL selected containers, not just current platoon
     const warriorChecked = document.querySelectorAll('.selectedPlatoon, .selectedCard')
@@ -289,7 +266,7 @@ function updatePrerequisites(selectedPlatoon) {
  * Global Block prerequisite enforcement.
  * Scans every checked item across ALL selected platoons/cards for Block rules,
  * then disables (or re-enables) the targeted platoon checkboxes accordingly.
- * Called after page load AJAX restores and after any platoon selection change,
+ * Called after page load AJAX restores and after any platoon, force card or option change,
  * so Block state is always correct regardless of how the DOM was populated.
  */
 function applyAllBlockPrerequisites() {
@@ -310,20 +287,24 @@ function applyAllBlockPrerequisites() {
         });
     });
 
-    // For every platoon checkbox, determine if any active (checked) blocker targets it
+    // For every platoon checkbox, determine if any active (checked) blocker targets it.
+    // data-blocked keeps Block apart from the other reasons a platoon is disabled for.
+    let released = false;
     allPlatoonCheckboxes.forEach(checkbox => {
         const blockersForThis = blockers.get(checkbox.value) || [];
-        const shouldBeDisabled = blockersForThis.some(b => b.checked);
-        if (checkbox.disabled !== shouldBeDisabled) {
-            checkbox.disabled = shouldBeDisabled;
-            // If the checkbox was actually selected while being blocked, uncheck it silently.
-            // We do NOT dispatch 'change' here — that would trigger the full deselect/AJAX
-            // chain and cause cascading side effects during page load.
-            if (shouldBeDisabled && checkbox.checked) {
+        if (blockersForThis.some(b => b.checked)) {
+            checkbox.dataset.blocked = "1";
+            checkbox.disabled = true;
+            if (checkbox.checked) {
                 checkbox.checked = false;
+                checkbox.dispatchEvent(new Event('change')); // removes its options, points and URL parameters
             }
+        } else if (checkbox.dataset.blocked) {
+            delete checkbox.dataset.blocked;
+            released = true;
         }
     });
+    if (released) updatePlatoonCheckboxPrerequisites();
 }
 
 function updatePlatoonCheckboxPrerequisites() {
@@ -350,7 +331,7 @@ function updatePlatoonCheckboxPrerequisites() {
         }
         const prerequisite = platoonData.prerequisite;
         if (!prerequisite || prerequisite.trim() === "" ) {
-            checkbox.disabled = false;
+            checkbox.disabled = !!checkbox.dataset.blocked;
             return;
         }
         if (prerequisite === "Limited") return; // already handled above
@@ -365,7 +346,7 @@ function updatePlatoonCheckboxPrerequisites() {
                 (card.type === 'checkbox' && card.value === code && card.checked)
             )
         );
-        checkbox.disabled = !anyMet;
+        checkbox.disabled = !anyMet || !!checkbox.dataset.blocked;
         if (!anyMet && checkbox.checked) {
             checkbox.checked = false;
             checkbox.dispatchEvent(new Event('change'));
@@ -509,11 +490,7 @@ function recalculateBoxPoints(box) {
         // Step 1: Get the **current values** before updating
         const oldForcePoints = parseInt(forcePoints.innerText) || 0;
         const oldFormationPoints = formationPoints ? (parseInt(formationPoints.innerText) || 0) : 0;
-        // If .Points div lives inside .selectedPlatoon, removeChildElements may have wiped it
-        // and saved the pre-wipe value in box.dataset.lastKnownPoints. Use that when present.
-        const lastKnown = parseInt(box.dataset.lastKnownPoints ?? '');
-        const oldBoxPoints = !isNaN(lastKnown) ? lastKnown : (parseInt(points.innerText) || 0);
-        delete box.dataset.lastKnownPoints; // consume it so it doesn't interfere next time
+        const oldBoxPoints = parseInt(points.innerText) || 0;
         let newTotalCost = 0;
 
         // Step 2: Find all selectable elements inside the box
@@ -531,11 +508,15 @@ function recalculateBoxPoints(box) {
                         perTeamMultiplicator = parseFloat(element.getAttribute('pricePerTeam') ?? '1') 
                                                 * (parseFloat(box.getAttribute('currentNrOfTeams') ?? '1'));
                     }
+                    // 'Replace all ... each': the price is per replaced team, counted in regenerateConfigArray
+                    if (element.getAttribute('eachprice') && element.getAttribute('numberaction') === 'ALL') {
+                        perTeamMultiplicator = parseInt(element.dataset.teamCount ?? '1');
+                    }
                     elementCost = properRound(parseFloat(element.getAttribute('cost') ?? '0') * (perTeamMultiplicator ?? 1.0));
                 } 
                 else if (element.tagName.toLowerCase() === 'select') {
                     const selectedOption = element.options[element.selectedIndex];
-                    elementCost = parseInt(selectedOption.getAttribute('cost') ?? '0');
+                    elementCost = parseInt(selectedOption?.getAttribute('cost') ?? '0');
 
                     const isConfigBox = element.parentElement.classList.contains('configBox');
                     if (isConfigBox) {
@@ -583,8 +564,9 @@ function recalculateBoxPoints(box) {
             allSelectableElements.forEach(element => {
 
                 const name = element.getAttribute("name");
-                // If no name is defined, skip the element
-                if (!name) return;
+                // If no name is defined, skip the element. The platoon checkboxes of a box share one name
+                // and keep their parameter up to date in their own change handlers.
+                if (!name || element.hasAttribute('platoonCheckbox')) return;
 
                 // For checkboxes: if not checked, remove its parameter.
                 if (element.type === 'checkbox') {
@@ -709,8 +691,8 @@ function incrementNOF(id) {
     const nOFSelect = document.getElementById(id);
     const currentVal = parseInt(nOFSelect.value);
 
-    // Increment by 1, ensuring it doesn't exceed the maximum value (6)
-    if (currentVal < 6) {
+    // Increment by 1, ensuring it doesn't exceed the last option of the select
+    if (nOFSelect.selectedIndex < nOFSelect.options.length - 1) {
         nOFSelect.value = currentVal + 1;
         const hash = "F" + nOFSelect.value;
         if (hash) {
@@ -750,7 +732,7 @@ function getTeamsPool(option) {
 
 function regenerateOptions(select, maxAvailable) {
     const addTeams  = select.getAttribute('addteams') || 'Extra team';
-    const baseCost  = parseInt(select.getAttribute('cost')) || 1;
+    const baseCost  = parseInt(select.getAttribute('cost')) || 0;
     const eachPrice = (select.getAttribute('eachprice') || '').trim();
     const isPerTeam = eachPrice !== '';
     const currentVal = parseInt(select.value) || 0;
@@ -829,6 +811,7 @@ function regenerateConfigArray(selectedPlatoon) {
                     let removedCount;
                     if (numberAction.toUpperCase() === 'ALL') {
                         removedCount = pool[removeTeam] || 0; // remove everything
+                        select.dataset.teamCount = removedCount;
                     } else {
                         removedCount = 1; // ONE, or any other fixed value
                     }
@@ -838,7 +821,7 @@ function regenerateConfigArray(selectedPlatoon) {
                     }
                 }
             } else {
-                const effectiveVal = parseInt(select.value) || 0;
+                let effectiveVal; // read after the option list was rebuilt, which can lower the selection
                 switch (numberAction) {
                     case 'any or All':
                         // Rebuild option list to exactly match what's available
@@ -849,7 +832,7 @@ function regenerateConfigArray(selectedPlatoon) {
                         select.disabled = (maxAvailable === 0);
 
                         // Update pool based on what is now selected
-                        
+                        effectiveVal = parseInt(select.value) || 0;
                         if (effectiveVal > 0 && removeTeam !== '') {
                             pool[removeTeam] = Math.max(0, (pool[removeTeam] || 0) - effectiveVal);
                             if (addTeams !== '') {
@@ -871,7 +854,7 @@ function regenerateConfigArray(selectedPlatoon) {
                         select.disabled = (maxAvailable === 0);
 
                         // Update pool based on what is now selected
-                        
+                        effectiveVal = parseInt(select.value) || 0;
                         if (effectiveVal > 0 && removeTeam !== '') {
                             pool[removeTeam] = Math.max(0, (pool[removeTeam] || 0) - effectiveVal);
                             if (addTeams !== '') {
@@ -883,12 +866,12 @@ function regenerateConfigArray(selectedPlatoon) {
                         // Rebuild option list to exactly match what's available
                     
                         if (maxAvailable !== Infinity) {
-                            regenerateOptions(select, maxAvailable/2);
+                            regenerateOptions(select, Math.floor(maxAvailable/2));
                         }
                         select.disabled = (maxAvailable === 0);
 
                         // Update pool based on what is now selected
-                        
+                        effectiveVal = parseInt(select.value) || 0;
                         if (effectiveVal > 0 && removeTeam !== '') {
                             pool[removeTeam] = Math.max(0, (pool[removeTeam] || 0) - effectiveVal);
                             if (addTeams !== '') {
@@ -963,12 +946,34 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }
 
+    // Other-book formations are numbered after the own-book ones: when nOF changes, their fields are sent under the new numbers
+    const nOFSelect = document.getElementById('nOF');
+    if (nOFSelect) {
+        const shownNOF = parseInt(Array.from(nOFSelect.options).find(option => option.defaultSelected)?.value ?? '0');
+        document.getElementById('form').addEventListener('formdata', event => {
+            const newNOF = parseInt(nOFSelect.value);
+            if (isNaN(newNOF) || newNOF === shownNOF) return;
+            const moved = [];
+            Array.from(event.formData.entries()).forEach(([name, value]) => {
+                const match = name.match(/^(F?)(\d+)(Book|-.*)?$/); // F2, F2Book, F2-1c, 2-Card
+                const formationNr = match ? parseInt(match[2]) : 0;
+                if (formationNr <= Math.min(shownNOF, newNOF)) return;
+                event.formData.delete(name);
+                if (formationNr > shownNOF) {
+                    moved.push([match[1] + (formationNr - shownNOF + newNOF) + (match[3] ?? ''), value]);
+                }
+            });
+            moved.forEach(([name, value]) => event.formData.append(name, value));
+        });
+    }
+
     // Special Button Handling
     viewListButtons.forEach(button => { 
         button.addEventListener('click', function () {
         const form = document.getElementById('form');
-        cleanEmptyFieldsBeforeSubmission(form);
+        const emptyFields = cleanEmptyFieldsBeforeSubmission(form);
         const formData = new FormData(form);
+        emptyFields.forEach(field => { field.disabled = false; });
         appendPdToFormData(formData);
 
         // Convert FormData to URL query string
@@ -995,8 +1000,9 @@ document.addEventListener("DOMContentLoaded", function () {
      
     document.getElementById("viewListBFTopButton").addEventListener('click', function () {
         const form = document.getElementById('form');
-        cleanEmptyFieldsBeforeSubmission(form);
+        const emptyFields = cleanEmptyFieldsBeforeSubmission(form);
         const formData = new FormData(form);
+        emptyFields.forEach(field => { field.disabled = false; });
         appendPdToFormData(formData);
 
         // Convert FormData to URL query string
@@ -1022,14 +1028,21 @@ document.addEventListener("DOMContentLoaded", function () {
     if (saveListForm) {
         saveListForm.querySelectorAll('button[type="submit"]').forEach(button => {
         button.addEventListener('click',  function (event) {
+            if (button.name === "updateSelected" && !saveListForm.querySelector('input[name="listNameList"]:checked')) {
+                event.preventDefault();
+                showToast("Select a list first.", "error");
+                return;
+            }
             if (button.name === "updateSelected" && !confirm("Are you sure you want to update the selected list?")) {
+                event.preventDefault();
                 return;
             }
             if (button.name != "loadSelected") {
                 event.preventDefault(); // Prevent the default form submission
                 const form = document.getElementById('form');
-                cleanEmptyFieldsBeforeSubmission(form);
+                const emptyFields = cleanEmptyFieldsBeforeSubmission(form);
                 const formData = new FormData(form);
+                emptyFields.forEach(field => { field.disabled = false; });
                 const saveListFormData = new FormData(saveListForm);
                 appendPdToFormData(formData);
                 appendPdToFormData(saveListFormData);
@@ -1143,7 +1156,9 @@ document.addEventListener("DOMContentLoaded", function () {
                                 break;
                             }
                         }
-                    } 
+                    } else if (button.name == "save_url" || button.name == "updateSelected") {
+                        showToast("Not saved. Log in again, or choose a list to update.", "error");
+                    }
                 })
                 .catch(error => {
                     console.error('Error:', error);
@@ -1265,6 +1280,8 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
         document.querySelectorAll(".info-btn, .smallCard-btn").forEach(button => {
+            if (button.dataset.listenerAttached) return;
+            button.dataset.listenerAttached = "1";
             button.addEventListener("click", () => {
                 
                 if (button.dataset.codes) {
@@ -1337,6 +1354,8 @@ document.addEventListener("DOMContentLoaded", function () {
             .then(response => response.json())
             .then(data => {
                 
+                // Unticked or switched before the answer came: the platoon must stay empty
+                if (!selectedPlatoon.parentElement.querySelector("input[platoonCheckbox]").checked) return;
                 if (data.success) {
                     selectedPlatoon.innerHTML = data.html;
                     selectedPlatoon.classList.add("selected");
@@ -1393,6 +1412,8 @@ document.addEventListener("DOMContentLoaded", function () {
         return JSON.parse(text); // ← only parse once
     })
             .then(data => {
+                // Unticked or switched before the answer came: the platoon must stay empty
+                if (!selectedPlatoon.parentElement.querySelector("input[fCardCheckbox]").checked) return;
                 if (data.success) {
                     selectedPlatoon.innerHTML = data.html;
                     selectedPlatoon.classList.add("selected");
@@ -1555,6 +1576,9 @@ document.addEventListener("DOMContentLoaded", function () {
                                     numberOfAlliesAllowed--;
                                 } else {
                                     alliedCheckbox.checked = false;
+                                    const freshParams = new URLSearchParams(window.location.search);
+                                    freshParams.delete(alliedCheckbox.name);
+                                    updateURL(`${window.location.pathname}?${freshParams.toString()}${window.location.hash}`);
                                     const otherPlatoonConfig = alliedCheckbox.parentElement.querySelector(".selectedPlatoon");
                                     updateCostCalculation(otherPlatoonConfig);
                                     removeChildElements(otherPlatoonConfig);
@@ -1589,15 +1613,6 @@ document.addEventListener("DOMContentLoaded", function () {
         return new Promise((resolve, reject) => {
             try {
                 if (platoonConfig) {
-                    // Save the current box points BEFORE wiping — the .Points div may live
-                    // inside .selectedPlatoon (not as a sibling), so it will be destroyed.
-                    // recalculateBoxPoints needs this to compute the correct delta.
-                    const box = platoonConfig.closest('.box');
-                    const currentPointsDiv = platoonConfig.querySelector('.Points div');
-                    if (box && currentPointsDiv) {
-                        box.dataset.lastKnownPoints = parseInt(currentPointsDiv.innerText) || 0;
-                    }
-
                     // Query children BEFORE clearing innerHTML — after the wipe the NodeList is empty
                     const childElements = platoonConfig.querySelectorAll('select, input');
                     const freshParams = new URLSearchParams(window.location.search);
@@ -1636,6 +1651,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 const groupSelectedPlatoonConfig = box.querySelectorAll(".selectedPlatoon");
                 uncheckOtherCheckboxes(box, checkbox)
                     .then(() => {
+                        if (!checkbox.disabled) updatePlatoonCheckboxPrerequisites(); // the platoons just unticked no longer count
                         return Promise.all(
                             Array.from(groupSelectedPlatoonConfig).map(otherPlatoonConfig => {
                                 if (otherPlatoonConfig === platoonConfig) {
@@ -1656,6 +1672,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     .then(() => {
                         // Step 4b: Re-evaluate all Block prerequisites now that new platoon DOM is present
                         applyAllBlockPrerequisites();
+                        refreshUniqueCards();
                     })
                     .then(() => {
                         // Step 5: Adjust the grid layout
@@ -1663,6 +1680,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     })
                     .then(() => {
                         // Step 6: Update the URL
+                        if (!checkbox.checked) return resolve(); // unticked or switched meanwhile, that change updated the URL
                         const freshParams = new URLSearchParams(window.location.search);
                         const otherQueryAttributes = box.querySelectorAll('input[platoonCheckbox]');
                         otherQueryAttributes.forEach(element => {
@@ -1704,6 +1722,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     .then(() => {
                         // Step 4b: Re-evaluate all Block prerequisites now that new card DOM is present
                         applyAllBlockPrerequisites();
+                        refreshUniqueCards();
                     })
                     .then(() => {
                         // Step 5: Adjust the grid layout
@@ -1736,6 +1755,8 @@ document.addEventListener("DOMContentLoaded", function () {
     fCardsCheckboxes.forEach(checkbox => {
         checkbox.addEventListener("change", function () {
 
+            updatePlatoonCheckboxPrerequisites(); // a force card can be the prerequisite of a platoon
+
             const queryAttribute = this.getAttribute("name");
             const card = this.parentElement;
             const box = card.parentElement;
@@ -1758,7 +1779,8 @@ document.addEventListener("DOMContentLoaded", function () {
                     removeChildElements(thisCardConfig)
                     .then(() => redistributeGrid(box))
                     .then(() => updateCostCalculation(thisCardConfig))
-                    .then(() => applyAllBlockPrerequisites());
+                    .then(() => applyAllBlockPrerequisites())
+                    .then(() => refreshUniqueCards());
                 }
             }
         });
@@ -1766,6 +1788,8 @@ document.addEventListener("DOMContentLoaded", function () {
     
     boxesCheckboxes.forEach(checkbox => {
         initiatePrerequisites(checkbox.parentElement)
+        // The server prints the box cost on every platoon of the box, also on those not selected
+        if (!checkbox.checked) checkbox.parentElement.querySelector(".selectedPlatoon")?.setAttribute("lastPrice", 0);
         checkbox.addEventListener("change", function () {
 
             updatePlatoonCheckboxPrerequisites();
@@ -1798,10 +1822,13 @@ document.addEventListener("DOMContentLoaded", function () {
                     removeChildElements(thisPlatoonConfig)
                     .then(() => redistributeGrid(box))
                     .then(() => updateCostCalculation(thisPlatoonConfig))
+                    .then(() => applyAllBlockPrerequisites())
+                    .then(() => refreshUniqueCards())
                     .then(() => {
                         if (isBlackBox) {
                             // Find the first platoon in the box
                             const firstPlatoonCheckbox = box.querySelector('input[platoonCheckbox]');
+                            if (firstPlatoonCheckbox.dataset.blocked) return; // it would be unticked and re-selected without end
                             const firstplatoonConfig = firstPlatoonCheckbox.parentElement.querySelector(".selectedPlatoon");
                             firstPlatoonCheckbox.checked = true; // Re-select the first platoon8
                                     
@@ -1943,20 +1970,21 @@ document.addEventListener("DOMContentLoaded", function () {
                 opt => opt.getAttribute('data-cardtitle') === activeTitle
             );
  
-            if (!matchingOpt) {
-                // No matching option — disable the entire select
+            if (!matchingOpt && !Array.from(sel.options).some(opt => opt.value && !opt.getAttribute('data-cardtitle'))) {
+                // No matching and no untitled option — disable the entire select
                 sel.disabled = true;
                 sel.selectedIndex = 0;
                 return;
             }
  
-            // Has a matching option — enable select, disable all non-matching titled options
+            // Has a usable option — enable select, disable all non-matching titled options
             sel.disabled = false;
             Array.from(sel.options).forEach(opt => {
                 const title = opt.getAttribute('data-cardtitle');
             // Only disable if it HAS a title AND it doesn't match — no title = always available
-                opt.disabled = title !== null && title !== activeTitle;
+                opt.disabled = !!title && title !== activeTitle;
             });
+            if (sel.options[sel.selectedIndex]?.disabled) sel.selectedIndex = 0;
         });
     }
 

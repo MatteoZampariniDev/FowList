@@ -41,6 +41,9 @@ try {
     }
     $pdo = null;
     $conn->close();
+} catch (PDOException | mysqli_sql_exception $e) {
+    error_log($e->getMessage());
+    echo json_encode(["success" => false, "message" => "Failed to update the database."]);
 } catch (Exception $e) {
     echo json_encode(["success" => false, "message" => $e->getMessage()]);
 }

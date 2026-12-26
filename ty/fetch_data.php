@@ -6,9 +6,10 @@ header('Content-Type: application/json');
 $input = file_get_contents("php://input");
 $data = json_decode($input, true);
 
-$codes = $data['codes'];
+$codes = $data['codes'] ?? [];
 
-if (!empty($codes)) {
+if (is_array($codes) && $codes) {
+    $codes = array_values($codes);
     // Include the database connection
     include_once 'sqlServerinfo.php'; // Make sure this file connects to the MySQL database
     
@@ -48,6 +49,9 @@ if (!empty($codes)) {
         ]);
     }
 
+    // Close the database connection
+    $conn->close();
+    $pdo = null;
 } else {
     // If no codes were provided
     echo json_encode([
@@ -55,7 +59,3 @@ if (!empty($codes)) {
         'error' => 'No codes provided.'
     ]);
 }
-
-// Close the database connection
-$conn->close();
-$pdo = null;

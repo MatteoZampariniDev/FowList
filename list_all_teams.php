@@ -8,6 +8,11 @@ include "sqlServerinfo.php";
 include "login.php";
 include "cssVersion.php";
 
+// the menu links and page classes come from the list last opened in the builder
+$linkQuery = $_SESSION['linkQuery'] ?? "";
+parse_str($linkQuery, $query);
+$query = array_filter($query, 'is_string');
+
 // -- all general tables 
     $rules = $conn->query(
        "SELECT  *
@@ -36,7 +41,7 @@ $totalPages = ceil($totalRows / $limit);
 $result = $conn->query("SELECT DISTINCT team FROM team_platoon_formation_stats ORDER BY team");
 
 // Read team from GET
-$team = isset($_GET['team']) ? $_GET['team'] : '';
+$team = isset($_GET['team']) && is_string($_GET['team']) ? $_GET['team'] : '';
 
 ?>
 <!DOCTYPE html>
@@ -59,8 +64,8 @@ $team = isset($_GET['team']) ? $_GET['team'] : '';
     ?>
 
 
-    <title>FOW List all <?=$team ?>teams </title>
-    <link rel="icon" type="image/x-icon" href="/img/<?=$query["ntn"]?>.svg">
+    <title>FOW List all <?=htmlspecialchars($team, ENT_QUOTES, 'UTF-8')?>teams </title>
+    <link rel="icon" type="image/x-icon" href="/img/<?=htmlspecialchars($query['ntn'] ?? 'Card', ENT_QUOTES, 'UTF-8')?>.svg">
 </head>
 <body>
 
@@ -114,9 +119,9 @@ $platoonsInForce = [];
     }
 $rulesInForce=[];
 ?>
-    <div class="collapsible <?=$query['ntn']?>">
+    <div class="collapsible <?=htmlspecialchars($query['ntn'] ?? '', ENT_QUOTES, 'UTF-8')?>">
         <div class="formHeader"> 
-        Platoons <?=$team?> (page <?=$page?>)
+        Platoons <?=htmlspecialchars($team, ENT_QUOTES, 'UTF-8')?> (page <?=$page?>)
         </div>
     </div>
 
@@ -248,7 +253,7 @@ if (isset($platoonsInForce)&&count($platoonsInForce) > 0) {// ------- soft stats
     </TBODY>
 </table>
 <div class='break-inside-avoid'> 
-    <div class="collapsible <?=$query['ntn']?>">
+    <div class="collapsible <?=htmlspecialchars($query['ntn'] ?? '', ENT_QUOTES, 'UTF-8')?>">
         <div class="formHeader"> 
         Weapons
         </div>
@@ -350,7 +355,7 @@ echo "
 ";
 ?>
 
-<div class="collapsible <?=$query['ntn']?>">
+<div class="collapsible <?=htmlspecialchars($query['ntn'] ?? '', ENT_QUOTES, 'UTF-8')?>">
     <div class="formHeader"> 
     Rules
     </div>

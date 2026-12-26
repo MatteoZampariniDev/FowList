@@ -11,13 +11,17 @@ function generateListArray($results, $conn,$Periods=[["period"=>"LW"]]) {
     $listArray =[];
     foreach ($results as $listKey => $row) {
         $parts = parse_url($row['url']);
-        parse_str($parts['query'], $query);
+        parse_str($parts['query'] ?? '', $query);
+        // drop array parameters (x[]=) and default the keys a saved url may lack
+        $query = array_filter($query, 'is_string') + ["pd"=>"","ntn"=>"","Book"=>""];
         $listArray[$listKey] = $row;
         $listArray[$listKey]["BookName"] = "";
         $listArray[$listKey]['query'] = $query;
         $platoons =[];
         $boxes =[];
-        foreach ($Books[$query["pd"]] as $bookKey => $value) {
+        $listArray[$listKey]["ShortBookName"] = "";
+        $listArray[$listKey]["pd"] = "";
+        foreach (($Books[$query["pd"]] ?? null) ?: [] as $bookKey => $value) {
             if ($value['code']==$query["Book"]) {
                 $listArray[$listKey]["BookName"] = $value["Book"];
                 $listArray[$listKey]["pd"] = $value["periodLong"];
@@ -25,12 +29,15 @@ function generateListArray($results, $conn,$Periods=[["period"=>"LW"]]) {
                 $listArray[$listKey]["ShortBookName"] = strpos($temp,"Force")?substr($temp,0,strpos($temp,"Force")):$temp;  
             }
         }
-        $listArray[$listKey]["urlNew"] = $row['url']."&loadedListName=" . trim($row['name']??"") . ($row["tournament"]=="0"||$row["tournament"]=="none"?"":":" . trim($row["tournament"]??""));
-        $listArray[$listKey]["urlToListNew"] = $row['urlToList']."&loadedListName=" . trim($row['name']??"") . ($row["tournament"]=="0"||$row["tournament"]=="none"?"":":" . trim($row["tournament"]??""));
+        // name and event are user text inside a query string: encode them
+        $event = trim($row["tournament"]??"");
+        $loadedName = rawurlencode(trim($row['name']??"") . (in_array($event, ["","0","none"], true) ? "" : ":" . $event));
+        $listArray[$listKey]["urlNew"] = $row['url']."&loadedListName=" . $loadedName;
+        $listArray[$listKey]["urlToListNew"] = $row['urlToList']."&loadedListName=" . $loadedName;
         $listArray[$listKey]["urlToListNewBF"] = str_replace("listPrintGet.php","listPrintGetBFStyle.php",$listArray[$listKey]["urlToListNew"] );
         for ($formations=0; $formations < 6; $formations++) { 
-            if (!empty($query["F{$formations}"])) {
-                $sqlTempStatement[$query["pd"]] = ($sqlTempStatement[$query["pd"]]??"") . (!($first[$query["pd"]]??true)?" OR ":"") . "code LIKE '". $query["F{$formations}"] . "'";
+            if (!empty($query["F{$formations}"]) && isset($conn[$query["pd"]])) {
+                $sqlTempStatement[$query["pd"]] = ($sqlTempStatement[$query["pd"]]??"") . (!($first[$query["pd"]]??true)?" OR ":"") . "code LIKE '". $conn[$query["pd"]]->real_escape_string($query["F{$formations}"]) . "'";
                 $listArray[$listKey]["FormationCode"][] = $query["F{$formations}"];
                 $first[$query["pd"]] = False;
             }
@@ -63,7 +70,7 @@ function generateListArray($results, $conn,$Periods=[["period"=>"LW"]]) {
          
     foreach ($listArray as $key => $row) {
         foreach ($row["FormationCode"]??[] as $formationCodes) {
-            foreach ($Formations[$row['query']["pd"]] as $value) {
+            foreach (($Formations[$row['query']["pd"]] ?? null) ?: [] as $value) {
                 if ($formationCodes == $value["code"]) {
                     $listArray[$key]["Formation"][] = $value;
                 }
@@ -77,6 +84,13 @@ function generateShowListRows($listArray) {
     ob_start();
 
     foreach ($listArray as $key => $row) {
+        // name, event and url parts are user input: escape once, before printing
+        foreach (["urlNew","urlToListNew","urlToListNewBF","name","cost","saveDate","tournament"] as $field) {
+            $row[$field] = htmlspecialchars((string)($row[$field] ?? ''), ENT_QUOTES, 'UTF-8');
+        }
+        foreach (["pd","ntn"] as $field) {
+            $row['query'][$field] = htmlspecialchars((string)($row['query'][$field] ?? ''), ENT_QUOTES, 'UTF-8');
+        }
         ?>
 <tr id="<?=$row['id']?>" data-codes="<?=htmlspecialchars(json_encode($row['platoons']))?>" data-boxes="<?=htmlspecialchars(json_encode($row['boxes']??""))?>" data-formations="<?=htmlspecialchars(json_encode($row["Formation"]??""))?>">
     <td class="row-header" data-skip-filter>
@@ -104,7 +118,7 @@ function generateShowListRows($listArray) {
     </td>
     <td data-label="Period/Nation" id="period">
         <img class="period insignia" src="img/<?= $row['query']["pd"] ?>.svg" alt="">
-        <div style="display:none;"><?= $row["pd"][0] ?></div>
+        <div style="display:none;"><?= substr($row["pd"], 0, 1) ?></div>
         <?= $row['query']["ntn"] ?>
     </td>
     <td data-label="Book/Front" id="Book">

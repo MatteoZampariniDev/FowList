@@ -21,6 +21,11 @@ function is_valid_positive_user_id($value) {
     return is_numeric($value) && (int)$value > 0;
 }
 
+// shortcut: relies on the Sec-Fetch-Site request header, which current browsers send; upgrade to a per-form CSRF token if older browsers must be covered.
+if (($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '') === 'cross-site') {
+    unset($_POST['save_url'], $_POST['updateSelected'], $_POST['loadSelected'], $_POST['login_user'], $_POST['logout_user']);
+}
+
 if (empty($_SESSION['csrf'])) {
     $_SESSION['csrf'] = bin2hex(random_bytes(32));
 }
@@ -102,7 +107,8 @@ if (isset($_POST['save_settings'])) {
             echo json_encode(['success' => false, 'error' => 'Database update failed']);
         }
     } catch (Exception $e) {
-        echo json_encode(['success' => false, 'error' => $e->getMessage()]);
+        error_log("Saving settings failed: " . $e->getMessage());
+        echo json_encode(['success' => false, 'error' => 'An error occurred, please try again.']);
     }
     exit;
 }
@@ -184,13 +190,18 @@ if (isset($_POST['login_user'])) {
                     // header('location: index.php');
                     // exit;
                 } else {
+                    sleep(1);
+                    error_log('Failed login for ' . json_encode($usernameLogin) . ' from ' . $_SERVER['REMOTE_ADDR']);
                     $errors[] = "Invalid username or password.";
                 }
             } else {
+                sleep(1);
+                error_log('Failed login for ' . json_encode($usernameLogin) . ' from ' . $_SERVER['REMOTE_ADDR']);
                 $errors[] = "Invalid username or password.";
             }
         } catch (Exception $e) {
-            $errors[] = "An error occurred during login: " . $e->getMessage();
+            error_log("Login error: " . $e->getMessage());
+            $errors[] = "An error occurred, please try again.";
         }
     }
 }
@@ -223,6 +234,8 @@ if (isset($_POST['logout_user'])) {
             'httponly' => true,
             'samesite' => 'Lax',
         ]);
+        // Also clear the host-only cookie that register.php used to set
+        setcookie('remember_token', '', ['expires' => time() - 3600, 'path' => '/']);
     }
 }
 
@@ -260,12 +273,13 @@ $username = $_SESSION['username'] ?? "";
 $saved_url = $_POST['updated_url'] ?? "";
 $listName =  $_POST['listName']??"";
 
-if (isset($userID)) {
+$usersListsList = [];
+if ($userID !== "") {
  
 
-    if (isset($_POST['save_url'])) {
+    if ($userID !== "" && isset($_POST['save_url'])) {
         echo "saving";
-        $saved_url = "index.php?{$linkQuery}&loadedListName=" . ($query["loadedListName"]??"") .$costArrayStrig;
+        $saved_url = "index.php?{$linkQuery}&loadedListName=" . urlencode((string)($query["loadedListName"]??"")) .$costArrayStrig;
 
 $selectedEvent = $_POST['listEventList'] ?? null;
 $customEvent   = trim($_POST['customEvent'] ?? "");
@@ -275,7 +289,7 @@ if ($customEvent !== "") {
     $associatedEvent = $selectedEvent; // fallback to chosen
         }
 
-        $saved_url_to_list = "listPrintGet.php?{$linkQuery}&loadedListName=" . ($query["loadedListName"]??"") .$costArrayStrig;
+        $saved_url_to_list = "listPrintGet.php?{$linkQuery}&loadedListName=" . urlencode((string)($query["loadedListName"]??"")) .$costArrayStrig;
         $saveCost = array_sum($formationCost)+$listCardCost;
 
         $query1 = $pdo->prepare("INSERT INTO saved_lists (user_id, url, urlToList, name, cost, saveDate, tournament) VALUES (?, ?, ?, ?, ?, ?, ?)");
@@ -289,21 +303,15 @@ if ($customEvent !== "") {
         $_SESSION['loadedListNumber'] =$newId;
       }
 
-      if (isset($_POST['updateSelected'])&&isset($_POST["listNameList"])) {
-        $saved_url = "index.php?{$linkQuery}&loadedListName=" . ($query["loadedListName"]??"") .$costArrayStrig;
-        $saved_url_to_list = "listPrintGet.php?{$linkQuery}&loadedListName=" . ($query["loadedListName"]??"") .$costArrayStrig;
-        $associatedEvent = "";
-        $usersEventList = $usersEventList??$_SESSION["usersEEventList"];
-        if (!empty($usersEventList)) {
-          foreach ($usersEventList as $eachEvent) {
-            if ($eachEvent["value"]==$_POST["listEventList"]) {
-              $associatedEvent  = $eachEvent["description"];
-            }
-          }
-        }
+      if ($userID !== "" && isset($_POST['updateSelected'])&&isset($_POST["listNameList"])) {
+        $saved_url = "index.php?{$linkQuery}&loadedListName=" . urlencode((string)($query["loadedListName"]??"")) .$costArrayStrig;
+        $saved_url_to_list = "listPrintGet.php?{$linkQuery}&loadedListName=" . urlencode((string)($query["loadedListName"]??"")) .$costArrayStrig;
+        $customEvent = trim($_POST['customEvent'] ?? "");
+        // null (no event chosen) keeps the stored event
+        $associatedEvent = $customEvent !== "" ? $customEvent : ($_POST['listEventList'] ?? null);
         $saveCost = array_sum($formationCost)+$listCardCost;
-        $query1 = $pdo->prepare("UPDATE saved_lists SET url = ?, saveDate = ?, urlToList =?, cost=?, tournament=? WHERE id =?");
-        $query1->execute([$saved_url, date("Y-m-d",time()),$saved_url_to_list, $saveCost, $associatedEvent, $_POST["listNameList"]]);
+        $query1 = $pdo->prepare("UPDATE saved_lists SET url = ?, saveDate = ?, urlToList =?, cost=?, tournament=COALESCE(?, tournament) WHERE id =? AND user_id =?");
+        $query1->execute([$saved_url, date("Y-m-d",time()),$saved_url_to_list, $saveCost, $associatedEvent, $_POST["listNameList"], $userID]);
         //$query1 = "UPDATE saved_lists SET url = '{$saved_url}' WHERE id ='{$_POST["listNameList"]}' ";
         //mysqli_query($conn, $query1);
         
@@ -312,7 +320,7 @@ if ($customEvent !== "") {
         // -- all general tables 
 
             include_once "sqlServerinfo.php";
-            $usersListsQuery = $pdo->prepare("SELECT * FROM saved_lists WHERE user_id=? AND url NOT LIKE '%pd=TY%' AND url NOT LIKE '%pd=CpC%' ORDER BY name");
+            $usersListsQuery = $pdo->prepare("SELECT * FROM saved_lists WHERE user_id=? AND url NOT LIKE '%pd=TY%' AND url NOT LIKE '%pd=AT%' AND url NOT LIKE '%pd=CpC%' ORDER BY name");
             $usersListsQuery->execute([$userID]);
             $usersEventList=[];
             $usersListsList=[];
@@ -336,8 +344,8 @@ if ($customEvent !== "") {
                 $usersListsList[$key]["url"] = $value["url"];
                 $eventValue = htmlspecialchars(trim(strtolower( $value["tournament"]??"")));
     
-                if (!in_array($eventValue,array_column($usersEventList,"value"))) {
-                    $usersEventList[$key]["value"] = htmlspecialchars(strtolower( $value["tournament"]));
+                if (!in_array($eventValue,array_map('strtolower',array_column($usersEventList,"value")))) {
+                    $usersEventList[$key]["value"] = htmlspecialchars(trim($value["tournament"]??""));
                     $usersEventList[$key]["description"] = trim($value["tournament"]);
                     if (isset($_SESSION['listEventList'])&&$_SESSION['listEventList'] == $eventValue) {
                         $usersEventList[$key]["selected"] =1;
@@ -394,7 +402,7 @@ if ($customEvent !== "") {
                 $_SESSION['loadedListNumber'] = $value["value"];
                 $pdo = null;
                 $conn->close();
-                header("Location: " . $value["url"]."&loadedListName={$value["description"]}");
+                header("Location: " . $value["url"]."&loadedListName=" . urlencode((string)$value["description"]));
                 
                 exit;
             }
