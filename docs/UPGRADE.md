@@ -31,6 +31,75 @@ The error log that used to be in the repository was written by an installation i
   the web root. A copy that must stay needs every step of section 2 and the upgrade too: section 2
   alone does not close the holes in the old pages.
 
+## The short version
+
+The whole procedure on one page, in this order. Each line names the part of this guide that has
+the exact file names, commands and reasons. Read that part before you do the step: the details
+there are what keep it safe. Read the notes above first, and look on the server for what they
+name: a folder `ty.fowlist.com`, and old copies of either site in other folders. An old copy that
+stays in the web root keeps the holes open, whatever you do here. If you have a separate test
+installation, upgrade that one first.
+
+**Today, without the upgrade** (these close holes that are open now)
+
+1. Ask the people who edit data in the admin panel to finish their work. Back up all files and
+   all databases to a place outside the web root (section 3.2). Never copy this first backup back
+   as a whole: it holds the exposed files and the old passwords.
+2. Delete the unused files on the server: the list in section 4, step 5, and
+   `ty/fowlistadministration/generatepw.php` (section 2, step 1).
+3. Delete every `sess_*` file in `ty/sessions_tmp/`, then upload the new
+   `ty/sessions_tmp/.htaccess` (section 2, step 2; section 4, step 2, says where the new files
+   come from).
+4. Change the database passwords, the admin panel passwords and the Turnstile secret key that can
+   be read in the repository or its history. Enter each new database password and the new
+   Turnstile key in the files on the server at once; the panel passwords are changed in the
+   database. Rotate the Turnstile key on the existing widget; do not create a new widget.
+   Afterwards delete the `sess_*` files once more (section 2, step 3).
+5. Empty the tables `remember_tokens` and `password_reset` in the user database of each site, as
+   close to the upgrade as you can (section 2, step 4).
+6. Check in a browser that log and session files answer 403 or 404 (section 2, step 5). Then make
+   the backups again (section 3.2): this second backup is the one for going back.
+
+**Before the upgrade**
+
+7. Check the server: PHP 7.4 or newer, the PHP extension `dom`, error logging switched on for the
+   main site, HTTPS (section 3.1).
+8. Run the queries of sections 3.3 and 3.4 and act on the answers as described there. Three of
+   them can need a change before the upgrade: the size of `saved_lists.url` and `urlToList`, the
+   right of each site's database user to `DELETE` from `remember_tokens` and `password_reset`,
+   and the column `users.dpPresets`.
+
+**The upgrade**
+
+9. Choose a quiet moment, and ask the panel editors to close the admin panel until you are done
+   (section 4, step 1). If the second backup of step 6 is not from today, make it again now.
+10. Get the new files (section 4, step 2). Put your own connection values into
+    `sqlServerinfo.php`, `ty/sqlServerinfo.php` and `ty/fowlistadministration/api/db.php`, and
+    check that each of the three is right on the server (section 4, step 3).
+11. Copy every other changed and new file to the server (section 4, step 4). Three exceptions:
+    - copy `ty/.htaccess` only if the one on your server is still the same as in `66b3574`;
+      otherwise keep yours and add the new rule by hand (section 4, step 6);
+    - do not copy `listPrintGetPDF.php` unless you use it;
+    - copy `cssVersion.php` and `ty/cssVersion.php` last.
+
+    Then put your Turnstile secret key into `register.php` and `ty/register.php` again: the copy
+    replaced it with the value of the repository (section 4, step 3).
+    `ty/fowlistadministration/generatepw.php`, deleted in step 2, comes back with this copy: the
+    new version answers 404 in a browser.
+12. Make sure none of the files listed in section 4, step 5, is on the server again.
+13. Unless `/error_log` and `/connection.log` of the main site already answer 403, add the rule
+    that refuses them (section 4, step 6). If the second site answers on a host name of its own,
+    allow that host name in the Turnstile widget (section 4, step 7).
+14. Run the checks of section 5. Check 15 deletes and refills live tables: do it only if you
+    rebuild anyway, and dump that database first. Then tell users and panel editors what behaves
+    differently (section 6).
+
+**If a check fails and the cause is not obvious**
+
+Go back as section 7 describes: copy the second backup over the web root, except the items listed
+there, then do everything that section says to do after copying. What you did in steps 1 to 6
+stays.
+
 ## 1. What was tested, and what was not
 
 Tested, on a throwaway copy that never touched a live system:
