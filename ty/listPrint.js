@@ -157,6 +157,7 @@ window.addEventListener('load', function() {
 
                     // Prevent dragging if the click is on the .Points div
                     $(gridItem).on('pointerdown', function(event) { 
+                        if (!dragToggleSwitch.checked) return;
                         if ($(event.target).closest('.Points').length > 0) {
                             draggie.disable(); // Disable drag if target is .Points
                         } else {
@@ -169,17 +170,14 @@ window.addEventListener('load', function() {
 
                     // Store draggie instance
                     draggies.set(gridItem, draggie);
+                } else {
+                    draggies.get(gridItem).enable(); // switched off before
                 }
                 });
             } else {
                 $grid.find('.box').each(function(j, gridItem) {
                     const draggie = draggies.get(gridItem);
-                    $(gridItem).on('pointerdown', function(event) {
-                        if (draggie) {
-                            draggie.disable();
-                            draggie.unbindHandles();
-                        }
-                    });
+                    if (draggie) draggie.disable();
                 });
 
             }

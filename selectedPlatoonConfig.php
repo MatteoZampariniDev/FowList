@@ -51,7 +51,7 @@ $query[$formationNr . "-Card"] = $platoonInfo['formCard']??"";
 $query["pd"] = $platoonInfo["pd"]??"";
 $cardNr = $platoonInfo['cardNr']??null;
 
-$type = $platoonInfo["currentFormation"];
+$type = $platoonInfo["currentFormation"]??"";
 
 $BoxInSection[$platoon] = [
     "platoon" => $platoon,
@@ -293,7 +293,7 @@ try {
                 $platoonOptionQuery= $conn->query(
                     "SELECT  * 
                         FROM    platoonoptionsnew
-                        wHERE   code = '{$platoonInBox["platoon"]}'
+                        wHERE   code = '{$conn->real_escape_string((string)$platoonInBox["platoon"])}'
                         ORDER by optionID ASC"); 
                 foreach ($platoonOptionQuery as $key => $optValue) {
                     $optValue["dynamicPoints"] = $platoonOptiondpArray[$currentPlatoon."|".$optValue["optionID"]]["cost"]??"";
@@ -344,9 +344,10 @@ $html = ob_get_clean();
 
 } catch (Exception $e) {
     // Handle exceptions and errors
+    error_log($e->getMessage());
     echo json_encode([
         'success' => false,
-        'error' => $e->getMessage()
+        'error' => 'Database error'
     ]);
 }
         

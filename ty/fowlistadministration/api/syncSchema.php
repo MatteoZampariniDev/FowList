@@ -12,10 +12,27 @@ if (!isset($_SESSION['is_logged_in']) || $_SESSION['is_logged_in'] !== true) {
     ]);
     exit;
 }
+if (!in_array($_SESSION['user_id'] ?? null, [5])) {
+    header('Content-Type: application/json', true, 403);
+    echo json_encode(['success' => false, 'error' => 'Forbidden']);
+    exit;
+}
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Content-Type: application/json', true, 405);
+    echo json_encode(['success' => false, 'error' => 'POST required']);
+    exit;
+}
 
 header('Content-Type: application/json');
 
 require_once 'db.php';
+
+// Panelens valda period (&db=...); utan parametern gäller db.php:s databas
+if (isset($_GET['db']) && (!in_array($_GET['db'], $_SESSION['allowed_databases'] ?? [], true) || !$db->select_db($_GET['db']))) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => 'Access denied to the selected database.']);
+    exit;
+}
 
 // Convert PHP errors/warnings to exceptions so we return JSON on failure
 ini_set('display_errors', 0);
@@ -62,10 +79,10 @@ while ($table = $tables->fetch_assoc()) {
         $tableType = "editable";
         $nrOfTables++;
 
-        if (str_contains($name, "_DB")) {
+        if (strpos($name, "_DB") !== false) {
             $tableType = "generated";
         }
-        if (str_contains($name, "Support")) {
+        if (strpos($name, "Support") !== false) {
             $tableType = "cache";
         }
 
@@ -82,7 +99,7 @@ SYNC COLUMNS
 ---------------------------------
 */
 $cols = $db->query("
-    SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_DEFAULT, IS_NULLABLE, EXTRA
+    SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, COLUMN_DEFAULT, IS_NULLABLE, EXTRA
     FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE()
 ");
@@ -90,7 +107,6 @@ $cols = $db->query("
 while ($c = $cols->fetch_assoc()) {
     $table  = $c['TABLE_NAME'];
     $column = $c['COLUMN_NAME'];
-    $nrOfColumns++;
 
     $exists = $db->query("
         SELECT autoid
@@ -101,6 +117,7 @@ while ($c = $cols->fetch_assoc()) {
     if ($exists->num_rows > 0) {
         continue;
     }
+    $nrOfColumns++;
 
     /*
     Infer editor
@@ -108,19 +125,19 @@ while ($c = $cols->fetch_assoc()) {
     $editor = "input";
     $type   = $c['DATA_TYPE'];
 
-    if (str_contains($type, "text")) {
+    if (strpos($type, "text") !== false) {
         $editor = "textarea";
-    } elseif (str_contains($type, "int")) {
-        $editor = "number";
-    } elseif (str_contains($type, "tinyint")) {
+    } elseif (strpos($c['COLUMN_TYPE'], "tinyint(1)") === 0) { // boolean; övriga tinyint är tal
         $editor = "tickCross";
+    } elseif (strpos($type, "int") !== false) {
+        $editor = "number";
     }
 
     /*
     Readonly auto_increment
     */
     $readonly = 0;
-    if (str_contains($c['EXTRA'], "auto_increment")) {
+    if (strpos($c['EXTRA'], "auto_increment") !== false) {
         $readonly = 1;
     }
 
@@ -128,7 +145,7 @@ while ($c = $cols->fetch_assoc()) {
     Insert metadata
     */
     $is_nullable = ($c['IS_NULLABLE'] == "YES") ? 1 : 0;
-    $default_val = $c['COLUMN_DEFAULT'] ? "'" . $db->real_escape_string($c['COLUMN_DEFAULT']) . "'" : "NULL";
+    $default_val = $c['COLUMN_DEFAULT'] !== null ? "'" . $db->real_escape_string($c['COLUMN_DEFAULT']) . "'" : "NULL";
 
     $db->query("
         INSERT INTO admin_columns (

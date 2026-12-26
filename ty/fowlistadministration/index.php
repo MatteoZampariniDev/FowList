@@ -174,7 +174,7 @@ if (!isset($_SESSION['is_logged_in']) || $_SESSION['is_logged_in'] !== true) {
     <!-- Extern förslagsruta som flyter ovanpå Jspreadsheet -->
     <div id="custom-autocomplete-box" style="position: absolute; display: none; background: #15191e; border: 1px solid #232931; border-radius: 4px; z-index: 99999; max-height: 150px; overflow-y: auto; box-shadow: 0 4px 12px rgba(0,0,0,0.5); min-width: 180px;"></div>
 
-    <script src="js/admin.js"></script>
+    <script src="js/admin.js?v=<?= filemtime(__DIR__ . '/js/admin.js') ?>"></script>
 
 </body>
 

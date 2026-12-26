@@ -17,11 +17,13 @@ function queryToItems($query, $conn) {
 
 $data = json_decode(file_get_contents("php://input"), true)??[];
 $codes = $data['codes']??false;
+$query["pd"] = $data["pd"] ?? ""; // sqlServerinfo.php picks the database from it
 
 if ($codes) {
     include_once "sqlServerinfo.php";
     include "functions.php";
-    $placeholders = "'" . implode("','", $codes) . "'";
+    $esc = fn($v) => $conn->real_escape_string((string)$v);
+    $placeholders = "'" . implode("','", array_map($esc, (array)$codes)) . "'";
 
     // Query for the platoonconfig table
     $cardQuery = 
@@ -57,9 +59,10 @@ try {
 
 } catch (Exception $e) {
     // Handle exceptions and errors
+    error_log($e->getMessage());
     echo json_encode([
         'success' => false,
-        'error' => $e->getMessage()
+        'error' => 'Database error'
     ]);
 }
         

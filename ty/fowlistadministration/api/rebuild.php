@@ -12,15 +12,32 @@ if (!isset($_SESSION['is_logged_in']) || $_SESSION['is_logged_in'] !== true) {
     ]);
     exit;
 }
+if (!in_array($_SESSION['user_id'] ?? null, [5])) {
+    header('Content-Type: application/json', true, 403);
+    echo json_encode(['success' => false, 'error' => 'Forbidden']);
+    exit;
+}
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header('Content-Type: application/json', true, 405);
+    echo json_encode(['success' => false, 'error' => 'POST required']);
+    exit;
+}
 
-// Tvinga PHP att visa alla eventuella interna PHP-fel på skärmen
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
+// Logga PHP-fel i stället för att skriva ut dem i svaret
+ini_set('display_errors', 0);
+ini_set('log_errors', 1);
 error_reporting(E_ALL);
 
 header('Content-Type: application/json');
 
 require "db.php";
+
+// Panelens valda period (&db=...); utan parametern gäller db.php:s databas
+if (isset($_GET['db']) && (!in_array($_GET['db'], $_SESSION['allowed_databases'] ?? [], true) || !$db->select_db($_GET['db']))) {
+    http_response_code(403);
+    echo json_encode(['success' => false, 'error' => 'Access denied to the selected database.']);
+    exit;
+}
 
 try {
     // 1. Hämta alla unika tabeller som ska byggas om
@@ -98,8 +115,12 @@ try {
             $selectValues = [];
             // Parsa overrides för just denna UNION-del
             $columnOverrides = [];
-            if (!empty($part['column_overrides'])) {
-                $columnOverrides = json_decode($part['column_overrides'], true) ?? [];
+            $overridesJson = trim((string)$part['column_overrides']);
+            if ($overridesJson !== '' && strcasecmp($overridesJson, 'null') !== 0) {
+                $columnOverrides = json_decode($overridesJson, true);
+                if (!is_array($columnOverrides)) {
+                    throw new Exception("[$table] invalid column_overrides JSON");
+                }
             }
 
             foreach ($allCols as $col) {
@@ -203,15 +224,17 @@ try {
 
         // DELETE bara EN gång, innan första INSERT
         if (!$db->query("DELETE FROM `{$table}`")) {
+            $err = $db->error; // rollback() nollställer $db->error
             $db->rollback();
-            throw new Exception("[$table] DELETE failed: " . $db->error);
+            throw new Exception("[$table] DELETE failed: " . $err);
         }
 
         // Kör varje INSERT-del (en per UNION-rad)
         foreach ($insertStatements as $insertSql) {
             if (!$db->query($insertSql)) {
+                $err = $db->error;
                 $db->rollback();
-                throw new Exception("[$table] INSERT failed: " . $db->error . 
+                throw new Exception("[$table] INSERT failed: " . $err . 
                     "<br><br><strong>SQL:</strong><br><pre>" . htmlspecialchars($insertSql) . "</pre>");
             }
         }

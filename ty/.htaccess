@@ -3,6 +3,9 @@
 Options +FollowSymLinks
 RewriteEngine On
 
+# PHP writes its error log beside the scripts (.user.ini): never serve it.
+RewriteRule (^|/)error_log$ - [F,L]
+
 # Standard redirect av www → utan (valfritt)
 #RewriteCond %{HTTP_HOST} ^www\.(.*)$ [NC]
 #RewriteRule ^(.*)$ https://%1/$1 [R=301,L]

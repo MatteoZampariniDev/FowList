@@ -1,2 +1,2 @@
 <?php
-$cssVersion = "1.94";
+$cssVersion = "1.95";

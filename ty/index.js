@@ -9,11 +9,16 @@ function toggleSidebar() {
 
 
 function updateURL(newUrl) {
-    window.history.pushState({}, '', newUrl);
+    window.history.replaceState({}, '', newUrl); // no popstate handler: an extra entry would only make Back change the address bar
     // Update the hidden input with the new URL
     const hiddenUrlInput = document.getElementById('updated_url');
     if (hiddenUrlInput) {
         hiddenUrlInput.value = newUrl;
+    }
+    // Logging in or out reloads this address, so it has to carry the current selections
+    const loginForm = document.getElementById('loginForm');
+    if (loginForm) {
+        loginForm.action = newUrl;
     }
 }
 
@@ -39,14 +44,15 @@ function clearParameterAndSubmit(param, form) {
 /**
  * Removes empty fields from a GET form before submission
  * @param {HTMLFormElement} form 
+ * @returns {HTMLElement[]} The fields disabled here, for callers that stay on the page
  */
 function cleanEmptyFieldsBeforeSubmission(form) {
-    const inputs = form.querySelectorAll('input, select, textarea');
+    const inputs = Array.from(form.querySelectorAll('input, select, textarea'))
+        .filter(input => !input.disabled && input.value.trim() === "");
     inputs.forEach(input => {
-        if (input.value.trim() === "") {
-            input.disabled = true; // Disable empty fields so they're not included
-        }
+        input.disabled = true; // Disable empty fields so they're not included
     });
+    return inputs;
 }
 
 function resetDropdownAndSubmit() {
@@ -83,29 +89,30 @@ function updateCostCalculation(selectedPlatoon) {
     const oldFormationPoints = parseInt(formationPoints.innerText);
     let newFormationPoints =0;
     let newForcePoints = 0;
+    const lastPrice = parseInt(selectedPlatoon.getAttribute("lastPrice")) || 0; // what the totals already include for this platoon
     if (selectedPlatoon.parentElement.querySelector("input[platoonCheckbox]")) {
         if (selectedPlatoon.parentElement.querySelector("input[platoonCheckbox]").checked) {
             const points = selectedPlatoon.closest(".box").querySelector(".Points").querySelector("div");
-            const thesePoints = parseInt(points.innerText);
-            newFormationPoints = oldFormationPoints + thesePoints;
-            newForcePoints = oldForcePoints + thesePoints;
+            const thesePoints = parseInt(points.innerText) || 0;
+            newFormationPoints = oldFormationPoints - lastPrice + thesePoints;
+            newForcePoints = oldForcePoints - lastPrice + thesePoints;
             selectedPlatoon.setAttribute("lastPrice", thesePoints);
         } else {
-            const thesePoints = parseInt(selectedPlatoon.getAttribute("lastPrice"));
-            newFormationPoints = oldFormationPoints - thesePoints;
-            newForcePoints = oldForcePoints - thesePoints;
+            newFormationPoints = oldFormationPoints - lastPrice;
+            newForcePoints = oldForcePoints - lastPrice;
+            selectedPlatoon.setAttribute("lastPrice", 0);
         }
     } else if (selectedPlatoon.parentElement.querySelector("input[fCardCheckbox]")) {
         if (selectedPlatoon.parentElement.querySelector("input[fCardCheckbox]").checked) {
             const points = selectedPlatoon.closest(".box").querySelector(".Points").querySelector("div");
-            const thesePoints = parseInt(points.innerText);
-            newFormationPoints = oldFormationPoints + thesePoints;
-            newForcePoints = oldForcePoints + thesePoints;
+            const thesePoints = parseInt(points.innerText) || 0;
+            newFormationPoints = oldFormationPoints - lastPrice + thesePoints;
+            newForcePoints = oldForcePoints - lastPrice + thesePoints;
             selectedPlatoon.setAttribute("lastPrice", thesePoints);
         } else {
-            const thesePoints = parseInt(selectedPlatoon.getAttribute("lastPrice"));
-            newFormationPoints = oldFormationPoints - thesePoints;
-            newForcePoints = oldForcePoints - thesePoints;
+            newFormationPoints = oldFormationPoints - lastPrice;
+            newForcePoints = oldForcePoints - lastPrice;
+            selectedPlatoon.setAttribute("lastPrice", 0);
         }
     }
 
@@ -113,6 +120,15 @@ function updateCostCalculation(selectedPlatoon) {
     forcePoints.innerText = newForcePoints +" Points";
     flashElement(formationPoints);
     flashElement(forcePoints);
+}
+
+/**
+ * Frees or disables the Warrior cards of the whole page, for use after a platoon was added or removed.
+ */
+function refreshUniqueCards() {
+    const warriors = Array.from(document.querySelectorAll("input[type='checkbox'][prerequisite*='Warrior']"));
+    const warriorChecked = warriors.some(cb => cb.checked);
+    warriors.forEach(cb => { cb.disabled = warriorChecked && !cb.checked; });
 }
 
 function updatePrerequisites(selectedPlatoon) {
@@ -162,6 +178,7 @@ function updatePrerequisites(selectedPlatoon) {
     });
 
     // 🔹 Handle Global Warrior Logic
+    warriorChecked = Array.from(allWarriorCheckboxes).some(cb => cb.checked); // a Warrior in another platoon counts too
     if (warriorChecked) {
         allWarriorCheckboxes.forEach(warriorCheckbox => {
             if (!warriorCheckbox.checked) {
@@ -450,7 +467,7 @@ function regenerateConfigArray(selectedPlatoon) {
                     }
                     const addTeams = addTeamsAttr.split("|");
                     addTeams.forEach((teamName, i) => {
-                        const addedCount = selectedOption.value || 1; // fallback till 1
+                        const addedCount = parseInt(selectedOption.value, 10) || 1; // fallback till 1
                         let teamIndex = teamsNumbers.findIndex(t => t.name.toUpperCase() === teamName.toUpperCase());
                         if (teamIndex !== -1) {
                             teamsNumbers[teamIndex].count = parseInt(teamsNumbers[teamIndex].count) || 0;
@@ -712,8 +729,8 @@ function incrementNOF(id) {
     const nOFSelect = document.getElementById(id);
     const currentVal = parseInt(nOFSelect.value);
 
-    // Increment by 1, ensuring it doesn't exceed the maximum value (6)
-    if (currentVal < 6) {
+    // Increment by 1, ensuring it doesn't exceed the last option of the select
+    if (nOFSelect.selectedIndex < nOFSelect.options.length - 1) {
         nOFSelect.value = currentVal + 1;
         const hash = "F" + nOFSelect.value;
         if (hash) {
@@ -760,11 +777,33 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         }
 
+    // Other-book formations are numbered after the own-book ones: when nOF changes, their fields are sent under the new numbers
+    const nOFSelect = document.getElementById('nOF');
+    if (nOFSelect) {
+        const shownNOF = parseInt(Array.from(nOFSelect.options).find(option => option.defaultSelected)?.value ?? '0');
+        document.getElementById('form').addEventListener('formdata', event => {
+            const newNOF = parseInt(nOFSelect.value);
+            if (isNaN(newNOF) || newNOF === shownNOF) return;
+            const moved = [];
+            Array.from(event.formData.entries()).forEach(([name, value]) => {
+                const match = name.match(/^(F?)(\d+)(Book|-.*)?$/); // F2, F2Book, F2-1c, 2-Card
+                const formationNr = match ? parseInt(match[2]) : 0;
+                if (formationNr <= Math.min(shownNOF, newNOF)) return;
+                event.formData.delete(name);
+                if (formationNr > shownNOF) {
+                    moved.push([match[1] + (formationNr - shownNOF + newNOF) + (match[3] ?? ''), value]);
+                }
+            });
+            moved.forEach(([name, value]) => event.formData.append(name, value));
+        });
+    }
+
     // Special Button Handling
     document.getElementById('process-link').addEventListener('click', function () {
         const form = document.getElementById('form');
-        cleanEmptyFieldsBeforeSubmission(form);
+        const emptyFields = cleanEmptyFieldsBeforeSubmission(form);
         const formData = new FormData(form);
+        emptyFields.forEach(field => { field.disabled = false; });
 
         // Convert FormData to URL query string
         const queryString = new URLSearchParams(formData).toString();
@@ -791,14 +830,21 @@ document.addEventListener("DOMContentLoaded", function () {
     if (saveListForm) {
         saveListForm.querySelectorAll('button[type="submit"]').forEach(button => {
             button.addEventListener('click',  function (event) {
+                if (button.name === "updateSelected" && !saveListForm.querySelector('input[name="listNameList"]:checked')) {
+                    event.preventDefault();
+                    showToast("Select a list first.", "error");
+                    return;
+                }
                 if (button.name === "updateSelected" && !confirm("Are you sure you want to update the selected list?")) {
+                    event.preventDefault();
                     return;
                 }
                 if (button.name != "loadSelected") {
                     event.preventDefault(); // Prevent the default form submission
                     const form = document.getElementById('form');
-                    cleanEmptyFieldsBeforeSubmission(form);
+                    const emptyFields = cleanEmptyFieldsBeforeSubmission(form);
                     const formData = new FormData(form);
+                    emptyFields.forEach(field => { field.disabled = false; });
                     const saveListFormData = new FormData(saveListForm);
                     appendPdToFormData(formData);
                     appendPdToFormData(saveListFormData);
@@ -912,7 +958,9 @@ document.addEventListener("DOMContentLoaded", function () {
                                     break;
                                 }
                             }
-                        } 
+                        } else if (button.name == "save_url" || button.name == "updateSelected") {
+                            showToast("Not saved. Log in again, or choose a list to update.", "error");
+                        }
                     })
                     .catch(error => {
                         console.error('Error:', error);
@@ -954,8 +1002,10 @@ document.addEventListener("DOMContentLoaded", function () {
         return new Promise(resolve => {
         const selectElements = document.getElementById("form").querySelectorAll('form input[type="checkbox"], form select, form button[id*="box"]');
         selectElements.forEach((element) => {
+            // Skip elements that already had listeners attached in a previous call
+            if (element.dataset.listenerAttached) return;
+            element.dataset.listenerAttached = "1";
             // Check if the element is a checkbox or select element
-
             
             if ((   element.tagName === 'SELECT' || 
                     element.type === 'checkbox')&&
@@ -968,6 +1018,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 
                 element.addEventListener('change', function () {
                     const selectedPlatoon = element.closest('.selectedPlatoon');
+                    if (!selectedPlatoon) return;
     
                     // ✅ Update prerequisites
                     updatePrerequisites(selectedPlatoon);
@@ -1034,6 +1085,8 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
         document.querySelectorAll(".info-btn, .smallCard-btn").forEach(button => {
+            if (button.dataset.listenerAttached) return;
+            button.dataset.listenerAttached = "1";
             button.addEventListener("click", () => {
                 
                 if (button.dataset.codes) {
@@ -1078,7 +1131,7 @@ document.addEventListener("DOMContentLoaded", function () {
         fetch("fetchPlatoonDetails.php", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({codes: codes})
+            body: JSON.stringify({codes: codes, pd: pdParam})
 
         })
             .then(response => response.json())
@@ -1109,6 +1162,8 @@ document.addEventListener("DOMContentLoaded", function () {
             .then(response => response.json())
             .then(data => {
                 
+                // Unticked or switched before the answer came: the platoon must stay empty
+                if (!selectedPlatoon.parentElement.querySelector("input[platoonCheckbox], input[fCardCheckbox]").checked) return;
                 if (data.success) {
                     selectedPlatoon.innerHTML = data.html;
                     selectedPlatoon.classList.add("selected");
@@ -1136,11 +1191,13 @@ document.addEventListener("DOMContentLoaded", function () {
         return fetch("selectedCardConfig.php", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({code: codes})
+            body: JSON.stringify({code: codes, pd: pdParam})
         })
             .then(response => response.json())
             .then(data => {
                 
+                // Unticked or switched before the answer came: the platoon must stay empty
+                if (!selectedPlatoon.parentElement.querySelector("input[platoonCheckbox], input[fCardCheckbox]").checked) return;
                 if (data.success) {
                     selectedPlatoon.innerHTML = data.html;
                     selectedPlatoon.classList.add("selected");
@@ -1167,7 +1224,7 @@ document.addEventListener("DOMContentLoaded", function () {
         fetch("fetchCardDetails.php", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({codes: codes})
+            body: JSON.stringify({codes: codes, pd: pdParam})
 
         })
             .then(response => response.json())
@@ -1296,6 +1353,9 @@ document.addEventListener("DOMContentLoaded", function () {
                         if (alliedCheckbox != currentCheckbox) {
                             if (alliedCheckbox.checked ) {
                                 alliedCheckbox.checked = false;
+                                const urlParams = new URLSearchParams(window.location.search);
+                                urlParams.delete(alliedCheckbox.name);
+                                updateURL(`${window.location.pathname}?${urlParams.toString()}${window.location.hash}`);
                                 const otherPlatoonConfig = alliedCheckbox.parentElement.querySelector(".selectedPlatoon");
                                 updateCostCalculation(otherPlatoonConfig);
                                 removeChildElements(otherPlatoonConfig);
@@ -1329,15 +1389,18 @@ document.addEventListener("DOMContentLoaded", function () {
         return new Promise((resolve, reject) => {
             try {
                 if (platoonConfig) {
-                    platoonConfig.classList.remove("selected");
-                    platoonConfig.innerHTML = ""; // Clear the content
+                    // Query children BEFORE clearing innerHTML — after the wipe the NodeList is empty
                     const childElements = platoonConfig.querySelectorAll('select, input');
+                    const urlParams = new URLSearchParams(window.location.search);
                     childElements.forEach(child => {
                         const childName = child.getAttribute("name");
                         if (childName) {
                             urlParams.delete(childName);
                         }
                     });
+                    platoonConfig.classList.remove("selected");
+                    platoonConfig.innerHTML = ""; // Clear the content
+                    updateURL(`${window.location.pathname}?${urlParams.toString()}${window.location.hash}`);
                 }
                 resolve(); // Mark the operation as complete
             } catch (error) {
@@ -1380,12 +1443,15 @@ document.addEventListener("DOMContentLoaded", function () {
                         // Step 4: Update dependent select elements
                         return updateSelectElements();
                     })
+                    .then(() => refreshUniqueCards())
                     .then(() => {
                         // Step 5: Adjust the grid layout
                         return redistributeGrid(box);
                     })
                     .then(() => {
                         // Step 6: Update the URL
+                        if (!checkbox.checked) return resolve(); // unticked or switched meanwhile, that change updated the URL
+                        const urlParams = new URLSearchParams(window.location.search);
                         const otherQueryAttributes = box.querySelectorAll('input[platoonCheckbox]');
                         otherQueryAttributes.forEach(element => {
                             if (element !== checkbox && !element.checked) {
@@ -1426,6 +1492,7 @@ document.addEventListener("DOMContentLoaded", function () {
                         return redistributeGrid(box);
                     })
                     .then(() => {
+                        const urlParams = new URLSearchParams(window.location.search);
     
                         const queryAttribute = checkbox.getAttribute("name");
                         const platoonCode = checkbox.value;
@@ -1468,6 +1535,7 @@ document.addEventListener("DOMContentLoaded", function () {
             // 🔴 SCENARIO 2: Platoon is DESELECTED
             else {
                 // 1. Remove the platoon from the search string
+                const urlParams = new URLSearchParams(window.location.search);
                 urlParams.delete(queryAttribute);
                 // ✅ Update the URL in the browser without reloading
                 
@@ -1485,6 +1553,8 @@ document.addEventListener("DOMContentLoaded", function () {
     
     boxesCheckboxes.forEach(checkbox => {
         initiatePrerequisites(checkbox.parentElement)
+        // The server prints the box cost on every platoon of the box, also on those not selected
+        if (!checkbox.checked) checkbox.parentElement.querySelector(".selectedPlatoon")?.setAttribute("lastPrice", 0);
         checkbox.addEventListener("change", function () {
 
             const queryAttribute = this.getAttribute("name");
@@ -1508,6 +1578,7 @@ document.addEventListener("DOMContentLoaded", function () {
             // 🔴 SCENARIO 2: Platoon is DESELECTED
             else {
                 // 1. Remove the platoon from the search string
+                const urlParams = new URLSearchParams(window.location.search);
                 urlParams.delete(queryAttribute);
                 // ✅ Update the URL in the browser without reloading
                 
@@ -1518,6 +1589,7 @@ document.addEventListener("DOMContentLoaded", function () {
                     removeChildElements(thisPlatoonConfig)
                     .then(() => redistributeGrid(box))
                     .then(() => updateCostCalculation(thisPlatoonConfig))
+                    .then(() => refreshUniqueCards())
                     .then(() => {
                         if (isBlackBox&&!customList) {
                             // Find the first platoon in the box

@@ -1,6 +1,4 @@
 <?php
-header("Content-Type: application/json");
-session_start();
 // 1️⃣ Starta output buffer
 ob_start();
 
@@ -9,6 +7,7 @@ include("listPrintGet.php");
 
 // 3️⃣ Kasta HTML-output
 ob_end_clean();
+header("Content-Type: application/json"); // after the include, which sends text/html
 /* ================================
    BUILD JSON STRUCTURE
 ================================ */

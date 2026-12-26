@@ -9,6 +9,7 @@ try {
     $stmt->execute();
     echo "Expired tokens cleaned up successfully at " . date('Y-m-d H:i:s') . PHP_EOL;
 } catch (PDOException $e) {
-    echo "Error cleaning up expired tokens: " . $e->getMessage() . PHP_EOL;
+    error_log("Error cleaning up expired tokens: " . $e->getMessage());
+    echo "Error cleaning up expired tokens." . PHP_EOL;
 }
 ?>

@@ -1,6 +1,17 @@
 <?php
 require_once "session_init.php";
 
+if (!isset($_SESSION['is_logged_in']) || $_SESSION['is_logged_in'] !== true) {
+    header('Content-Type: application/json', true, 401);
+    echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+    exit;
+}
+if (!in_array($_SESSION['user_id'] ?? null, [5])) {
+    header('Content-Type: application/json', true, 403);
+    echo json_encode(['success' => false, 'error' => 'Forbidden']);
+    exit;
+}
+
 require "db.php";
 
 $out = [];

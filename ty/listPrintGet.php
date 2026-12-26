@@ -10,7 +10,9 @@ include "cssVersion.php";
 //---- session varibale creation from GET
 
 $parts = parse_url($_SERVER['REQUEST_URI']);
+$parts['query'] = $parts['query'] ?? '';
 parse_str($parts['query'], $query);
+$query = array_filter($query, 'is_string'); // links only carry plain values, arrays come from hand-made URLs
 $backQuery = "";
 if (isset($_SESSION['loadedListName'])) {
     $loadedListName = $_SESSION['loadedListName'];
@@ -62,7 +64,7 @@ if (empty($_SESSION["images"])) {
 } else {
     $images = $_SESSION["images"];
 }
-$_SESSION=[];
+$_SESSION = array_intersect_key($_SESSION, array_flip(['user_id','username','csrf','dpPresets']));
 if (isset($loadedListName)) {
     $_SESSION['loadedListName'] = $loadedListName;
 }
@@ -76,25 +78,43 @@ $linkQuery ="";
 
 foreach($query as $key => $queryRow) {;
     if ($key !== "cost"&&!empty($queryRow)) {
-        $_SESSION[$key]= (($key == "latestSelectID")? "": $queryRow);
-        $linkQuery .= ($key !== 'lsID') ? "&" . $key . "=" . $queryRow : "";
+        if ($key === 'loadedListName') {
+            $_SESSION[$key] = $queryRow;
+        }
+        $linkQuery .= ($key !== 'lsID') ? "&" . urlencode($key) . "=" . urlencode($queryRow) : "";
         $backQuery .= "&" . $key . "=" . (($key == "latestSelectID")? "": $queryRow);
     }
 }
 
-if ($_GET['cost'] != "") {
+$query['ntn'] = isset($query['ntn']) ? htmlspecialchars($query['ntn'], ENT_QUOTES, 'UTF-8') : null;
+
+$boxCost = [];
+$FormationCost = [];
+$listCost = 0;
+$costArrayStrig = "";
+if (!empty($_GET['cost']) && is_string($_GET['cost'])) {
     $encodedData = $_GET['cost'];
-    $costArrayStrig = "&cost=" . $encodedData;
+    $costArrayStrig = "&cost=" . urlencode($encodedData);
     // Decode the encoded data
-    $decodedData = gzinflate(base64_decode(strtr($encodedData, '-_', '+/')));
+    $decodedData = @gzinflate(base64_decode(strtr($encodedData, '-_', '+/')));
 
     // Unserialize the data back into an associative array
-    $dataToTransfer = unserialize($decodedData);
+    $dataToTransfer = $decodedData === false ? [] : @unserialize($decodedData, ['allowed_classes' => false]);
+    if (!is_array($dataToTransfer)) {
+        $dataToTransfer = [];
+    }
+    // the totals are printed as they are, so only numbers may pass
+    array_walk_recursive($dataToTransfer, function (&$value) {
+        if ($value !== null && !is_numeric($value)) {
+            $value = 0;
+        }
+    });
 
     // Now you can work with $dataToTransfer['bCt'], $dataToTransfer['fCt'], and $dataToTransfer['lCt'] as needed
     $boxCost = $dataToTransfer['bCt']??[];
-    $FormationCost = $dataToTransfer['fCt']??[];
-    $listCost = $dataToTransfer['lCt']??0;
+    $FormationCost = is_array($dataToTransfer['fCt']??null) ? array_filter($dataToTransfer['fCt'], 'is_numeric') : [];
+    $listCost = is_numeric($dataToTransfer['lCt']??null) ? $dataToTransfer['lCt'] : 0;
+}
 
     foreach($query as $key => $row) {
         for ($i = 0; $i<= 20; $i++) {
@@ -103,7 +123,6 @@ if ($_GET['cost'] != "") {
             }            
         }
     }
-}
 $bookSelected = FALSE;
 
 
@@ -134,12 +153,13 @@ if ($bookSelected && !empty($bookTitle)) {
     $SupporboxNrs =[];
     $combinedSupportDB =[];
     $sqlTempSupportStatement = "";
+    $maxSupportBoxNr = 0;
     foreach ($Support_DB as $key => $value) {
         $combinedSupportDB[] = $value;
         $box_type = $value["box_type"];
         $box_nr = $value["box_nr"];
         if (!empty($value["platoon"])&&!strpos($sqlTempSupportStatement,$value["platoon"])) {
-            $sqlTempSupportStatement .= (($key != 0)?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
+            $sqlTempSupportStatement .= (($sqlTempSupportStatement != "")?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
         }
         //
         $foundit =false;
@@ -149,7 +169,6 @@ if ($bookSelected && !empty($bookTitle)) {
                 break;
             }
         }
-        $maxSupportBoxNr = 0;
         if ((!$foundit)&&($value["ogBoxNrs"]!=null)) {
             $SupporboxNrs[]  = ["box_type" => $box_type,"box_nr" => $box_nr];
             if ($box_nr>=$maxSupportBoxNr) {
@@ -291,7 +310,7 @@ $distinguishingAdditions = ["(A3+)","(A4+)","(A5+)","(A3)","(A4)","(A5)","(A6)",
     <?php
     // Menu
     if (isset($query['F1'])) {
-        $firstFormationTitle = $query['F1'];
+        $firstFormationTitle = htmlspecialchars($query['F1'], ENT_QUOTES, 'UTF-8');
     } else {
         $firstFormationTitle = "No formation";
     }
@@ -339,7 +358,7 @@ $distinguishingAdditions = ["(A3+)","(A4+)","(A5+)","(A3)","(A4)","(A5)","(A6)",
                 Using Book Points
             <?php endif ?>
             <?php if (!empty($query['loadedListName'])) :?>
-                | List Name:<span id="listName"><?=$query['loadedListName']?></span>
+                | List Name:<span id="listName"><?=htmlspecialchars($query['loadedListName'], ENT_QUOTES, 'UTF-8')?></span>
             <?php endif ?>
         </div>
 
@@ -350,8 +369,8 @@ $distinguishingAdditions = ["(A3+)","(A4+)","(A5+)","(A3)","(A4)","(A5)","(A6)",
 //  ------------------- Formation --------------------
 // ---------------------------------------------------
 if ($bookSelected) { //   Formation
-    $nrOfFormationsInForce = ($query['nOF']??0)+($query['nOFoB']??0);
-    $formationsContainer = array_fill(1, ($query['nOF']??0)+($query['nOFoB']??0),[]);
+    $nrOfFormationsInForce = max(0, min(50, (int)($query['nOF']??0)+(int)($query['nOFoB']??0)));
+    $formationsContainer = array_fill(1, $nrOfFormationsInForce,[]);
     $formationTitle=[];
     $formationCardTitle=[];
     $formationCardNote=[];
@@ -373,18 +392,19 @@ if ($bookSelected) { //   Formation
 
         $currentFormation = "F" . $formationNr;
         $currentFormationCode = $query[$currentFormation] ??"";
+        $currentFormationSql = $conn->real_escape_string($currentFormationCode);
         $formationsContainer[$formationNr]["FormationCode"] = $query[$currentFormation] ??"";
 
         if (isset($query[$currentFormation])) {
         $Formations = $conn->query(
             "SELECT  * 
              FROM    formations 
-             WHERE   formations.code = '{$currentFormationCode}'");  
+             WHERE   formations.code = '{$currentFormationSql}'");  
 
         $platoonConfigQuery= $conn->query(
             "SELECT  *
             FROM    platoonconfigdb
-            WHERE formation = '{$currentFormationCode}'");
+            WHERE formation = '{$currentFormationSql}'");
         $platoonConfig =[];
         if ($platoonConfigQuery->num_rows > 0) {
             while ($row = $platoonConfigQuery->fetch_assoc()) {
@@ -399,11 +419,11 @@ if ($bookSelected) { //   Formation
         $Formation_DBSql = $conn->query(
     "SELECT  * 
             FROM    formation_db
-            WHERE   formation LIKE '%{$currentFormationCode}%'");
+            WHERE   formation LIKE '%{$currentFormationSql}%'");
         foreach ($Formation_DBSql as $key => $value) {
             $Formation_DB[] = $value;
             if (!empty($value["platoon"])&&!strpos($sqlTempStatement,$value["platoon"])) {
-                $sqlTempStatement .= (($key != 0)?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
+                $sqlTempStatement .= (($sqlTempStatement != "")?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
             }
         }
 
@@ -424,7 +444,7 @@ if ($bookSelected) { //   Formation
                             platoonNation
                     FROM    cmdCardAddToBox  
                     WHERE   Book LIKE '%" . $bookTitle . "%'
-                    AND     formation LIKE '%{$query[$currentFormation]}%'");
+                    AND     formation LIKE '%{$currentFormationSql}%'");
                 } else {
                     $cardPlatoon = [];
                 }
@@ -458,7 +478,7 @@ if ($bookSelected) { //   Formation
                 ON cmdCardCost.Book = cmdCardsText.Book AND cmdCardCost.card = cmdCardsText.card 
             ON cmdCardCost.Book = cmdCardFormationMod.Book AND cmdCardCost.card = cmdCardFormationMod.card 
         WHERE   cmdCardsText.Book LIKE '%" . $bookTitle . "%'
-        AND     cmdCardFormationMod.formation LIKE '%" . $query[$currentFormation] . "%'");  
+        AND     cmdCardFormationMod.formation LIKE '%" . $currentFormationSql . "%'");  
         } else {
             $formationCards = [];
         }
@@ -530,7 +550,7 @@ if ($bookSelected) { //   Formation
             $tempArr = array_unique(array_column($platoonConfig, 'shortID'));
             $platoonConfig = array_intersect_key($platoonConfig,$tempArr);    
         }
-        $platoonSoftStats= $conn->query(
+        $platoonSoftStats= empty($sqlTempStatement)?[]:$conn->query(
             "SELECT  * 
                     FROM    platoonsstats
                     WHERE {$sqlTempStatement}");
@@ -574,7 +594,7 @@ if (!isset($formationCardTitle[$formationNr])) {
         </div>
             <div class='Points'>
                 <div class='Points1'>
-                    <?=$FormationCost[$formationNr]?> points 
+                    <?=$FormationCost[$formationNr]??0?> points 
                 </div>
             </div> 
     </div>
@@ -611,11 +631,13 @@ if (!isset($formationCardTitle[$formationNr])) {
                 $platoonsInForce[$platoonIndex]["nation"] = $row["nation"];
                 list($platoonOptionHeadersChanged, $platoonOptionChanged) = platoonOptionChangedAnalysis($row, $platoonOptionHeaders,$platoonOptionOptions);
 
+                $configHTML = $currentConfig = $optionsHTML = $cardsHTML = $formationCardHTML = ""; $configCost = 0;
                 foreach ($platoonConfigChanged as $row3) {
                     if (($row["platoon"]==$row3["platoon"])&&isset($query[$currentBoxInFormation . "c"])&&($row3["shortID"] === $query[$currentBoxInFormation . "c"])) {
                         $row["dynamicPoints"]=$row3["dynamicPoints"];
                         $cardsHTML = "";
                         $row["nrOfTeamsOld"] = $row3["nrOfTeams"];
+                        $row["nrOfTeams"] = $row3["nrOfTeams"];
                         $optionsHTML = generatePlatoonOptionsPrintHTML($platoonOptionHeadersChanged, $platoonOptionChanged, $row, $row3, $query, $weaponsTeamsInForce, $attachmentsInForce, $platoonIndex, $currentFormation, $platoonsInForce);
                         
                         //actualSectionsEval($row3,$row);
@@ -697,7 +719,7 @@ if (!isset($formationCardTitle[$formationNr])) {
                         ["keyword" =>  $platoonSoftStatsArray[$row["platoon"]]["Keywords"] . "|" . (isset($platoonCardMod[$platoonIndex]["addKeyword"])? $platoonCardMod[$platoonIndex]["addKeyword"]:"")]))
                 ."'>
                     <div>
-                        " . $boxCost[$formationNr][$currentBoxNr] . " points
+                        " . ($boxCost[$formationNr][$currentBoxNr]??0) . " points
                     </div>
                 </div>";
                 $formationsContainer[$formationNr][$currentBoxInFormation] .= "</div>";
@@ -807,12 +829,12 @@ if ($bookSelected && $bookTitle !="") { // ----------- support
                 }
             }
             if (!empty($value["platoon"])&&!strpos($sqlTempSupportStatement,$value["platoon"])) {
-                $sqlTempSupportStatement .= (($key != 0)?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
+                $sqlTempSupportStatement .= (($sqlTempSupportStatement != "")?" OR ":"") . "code LIKE '". $value["platoon"] . "'";
             }
         }
         mysqli_data_seek($cardPlatoon ,0);
     }
-    $platoonSoftStats= $conn->query(
+    $platoonSoftStats= empty($sqlTempSupportStatement)?[]:$conn->query(
         "SELECT  * 
                 FROM    platoonsstats
                 WHERE {$sqlTempSupportStatement}");
@@ -820,6 +842,7 @@ if ($bookSelected && $bookTitle !="") { // ----------- support
             if (!in_array($value, $platoonSoftStatsTotal)) {
                 $platoonSoftStatsTotal[] = $value;
             }
+            $platoonSoftStatsArray[$value["code"]] = $value;
         }
 
     $bbEval = is_numeric(strpos($parts['query'], "BlackBox"))||is_numeric(strpos($parts['query'], "boxc"));  
@@ -872,6 +895,7 @@ if ($bookSelected && $bookTitle !="") { // ----------- support
                 $platoonConfigChanged = configChangedGenerate($row, $platoonConfig);
                 list($platoonOptionHeadersChanged, $platoonOptionChanged) = platoonOptionChangedAnalysis($row, $platoonOptionHeaders,$platoonOptionOptions);
 
+                $configHTML = $currentConfig = $optionsHTML = $cardsHTML = $formationCardHTML = ""; $configCost = 0;
                 foreach ($platoonConfigChanged as $row3) {
                     if (($row["platoon"]==$row3["platoon"])&&isset($query[$currentBoxInFormation . "c"])&&($row3["shortID"] === $query[$currentBoxInFormation . "c"])) {
                         $row["dynamicPoints"]=$row3["dynamicPoints"];
@@ -894,7 +918,7 @@ if ($bookSelected && $bookTitle !="") { // ----------- support
                         }
 
                         // ------------ platoon cards (pioneer etc.)
-                        $flag =  generateTitleImanges($insignia, $platoonCardMod[$platoonIndex]["title"]??"" . ($platoonsInForce[$platoonIndex]["title"]??"") ,(empty($row["platoonNation"])?$query['ntn']:$row["platoonNation"]));
+                        $flag =  generateTitleImanges($insignia, ($platoonCardMod[$platoonIndex]["title"]??"") . ($platoonsInForce[$platoonIndex]["title"]??"") ,(empty($row["platoonNation"])?$query['ntn']:$row["platoonNation"]));
                         $boxAllHTML[$currentBoxInFormation] .= 
                         "<div class='images'>" . $boxImageHTML  . 
                         "</div>
@@ -934,10 +958,10 @@ if ($bookSelected && $bookTitle !="") { // ----------- support
                     $boxAllHTML[$currentBoxInFormation] .= "
                 <div class='Points' data-platoonInfo='" . 
                 htmlspecialchars(json_encode(
-                        ["keyword" =>  $platoonSoftStatsArray[$row["platoon"]]??["Keywords"]]))
+                        ["keyword" =>  ($platoonSoftStatsArray[$row["platoon"]]["Keywords"]??"") . (isset($platoonCardMod[$platoonIndex]["addKeyword"])? $platoonCardMod[$platoonIndex]["addKeyword"]:"")]))
                 ."'>
                     <div>
-                        " . $boxCost[$formationNr][$currentBoxNr] . " points
+                        " . ($boxCost[$formationNr][$currentBoxNr]??0) . " points
                     </div>
                 </div>";
 
@@ -1002,6 +1026,7 @@ if ((isset($BBSupport_DB)&&$BBSupport_DB->num_rows > 0)&&$bbEval) { //  BB suppo
             if (!in_array($value, $platoonSoftStatsTotal)) {
                 $platoonSoftStatsTotal[] = $value;
             }
+            $platoonSoftStatsArray[$value["code"]] = $value;
         }
 
     $sqlTempStatement = "";
@@ -1019,7 +1044,7 @@ if ((isset($BBSupport_DB)&&$BBSupport_DB->num_rows > 0)&&$bbEval) { //  BB suppo
         foreach ($BBSupport_DBformation as $row4) {
             if ($row4["platoon"] == $row["platoon"]) {
                 $sqlTempStatement .= ((!empty($sqlTempStatement))?" OR ":"") . "cmdCardFormationMod.formation LIKE '". $row4["formation"] . "'";
-                if (empty($row["formation"])) {
+                if (empty($BBSupport_DBUsed[$key]["formation"])) {
                     $BBSupport_DBUsed[$key]["formation"] = $row4["formation"];
                 } else {
                     $BBSupport_DBUsed[$key]["formation"] .= $row4["formation"];
@@ -1097,6 +1122,7 @@ if ((isset($BBSupport_DB)&&$BBSupport_DB->num_rows > 0)&&$bbEval) { //  BB suppo
             $platoonsInForce[$platoonIndex]["platoonIndex"] = $platoonIndex;
             $platoonsInForce[$platoonIndex]["title"] = $row["title"];
             $platoonsInForce[$platoonIndex]["Nation"] = $row["Nation"];
+            $configHTML = $currentConfig = $optionsHTML = $cardsHTML = $formationCardHTML = ""; $configCost = 0;
             foreach ($platoonConfig as $row3) {
                 if (($row["platoon"]==$row3["platoon"])&&isset($query[$currentBoxInFormation . "c"])&&($row3["shortID"] === $query[$currentBoxInFormation . "c"])) {
                     $row["dynamicPoints"]=$row3["dynamicPoints"];
@@ -1159,7 +1185,7 @@ if ((isset($BBSupport_DB)&&$BBSupport_DB->num_rows > 0)&&$bbEval) { //  BB suppo
             $boxAllHTML[$currentBoxInFormation] .= "
                 <div class='Points' data-platoonInfo='" . 
                 htmlspecialchars(json_encode(
-                        ["keyword" =>  $platoonSoftStatsArray[$row["platoon"]]["Keywords"]  . (isset($platoonCardMod[$platoonIndex]["addKeyword"])? $platoonCardMod[$platoonIndex]["addKeyword"]:"")]))
+                        ["keyword" =>  ($platoonSoftStatsArray[$row["platoon"]]["Keywords"]??"")  . (isset($platoonCardMod[$platoonIndex]["addKeyword"])? $platoonCardMod[$platoonIndex]["addKeyword"]:"")]))
                 ."'>
                 <div>
                     " . ($boxCost[$formationNr][$row["platoon"]]??($boxCost[$formationNr][$currentBoxNr]??"")) . " points
@@ -1212,9 +1238,11 @@ $cardPlatoonIndex = 0;
                     if (isset($row["cardNr"])&&($row["cardNr"] == $value["cardNr"])) {
                         $platoonsInForce[$platoonIndex]["title"] = $value["title"];
                         $row["configChange"] = $value["configChange"];
+                        $row["unitType"] = $value["unitType"];
                     } elseif (!isset($row["cardNr"])) {
                         $platoonsInForce[$platoonIndex]["title"] = $value["title"];
                         $row["configChange"] = $value["configChange"];
+                        $row["unitType"] = $value["unitType"];
                     }
                 }
             }
@@ -1223,6 +1251,7 @@ $cardPlatoonIndex = 0;
             <div class='platoon {$query["ntn"]}'>{$row["box_type"]}<br>";
             $platoonsInForce[$platoonIndex]["code"] = $row["platoon"];
             $platoonsInForce[$platoonIndex]["platoonIndex"] = $platoonIndex;
+            $platoonSql = $conn->real_escape_string($row["platoon"]??"");
             $platoonConfig = $conn->query(
                 "SELECT  platoonconfig.*,unitT.unitType
                 FROM    platoonconfig
@@ -1231,12 +1260,12 @@ $cardPlatoonIndex = 0;
                                 AS
                                 unitT
                         ON unitT.platoon = platoonconfig.platoon
-                WHERE platoonconfig.platoon = '{$row["platoon"]}'");
+                WHERE platoonconfig.platoon = '{$platoonSql}'");
 
             $platoonSoftStats= $conn->query(
         "SELECT  * 
                 FROM    platoonsstats
-                WHERE   code = '{$row["platoon"]}'");
+                WHERE   code = '{$platoonSql}'");
         foreach ($platoonSoftStats as $key => $value) {
             if (!in_array($value, $platoonSoftStatsTotal)) {
                 $platoonSoftStatsTotal[] = $value;
@@ -1246,6 +1275,7 @@ $cardPlatoonIndex = 0;
             $platoonConfigChanged = configChangedGenerate($row, $platoonConfig);
             list($platoonOptionHeadersChanged, $platoonOptionChanged) = platoonOptionChangedAnalysis($row, $platoonOptionHeaders,$platoonOptionOptions);
 
+            $configHTML = $currentConfig = $optionsHTML = $cardsHTML = $formationCardHTML = ""; $configCost = 0;
             foreach ($platoonConfigChanged as $row3) {
                 if (($row["platoon"]==$row3["platoon"])&&($row3["shortID"] === $row["shortID"])) {          
                     $cardsHTML = "";
@@ -1256,7 +1286,7 @@ $cardPlatoonIndex = 0;
                     $row["teams"] = $row3["teams"];
                     $row["sections"] = $row3["sections"];
                     printPlatoonCardHTML($platoonCards, $row, $query, $currentBoxInFormation, $platoonIndex, $platoonCardChange, $platoonCardMod, $CardsInList, $platoonsInForce, $formationCardTitle, $attachmentsInForce);
-                    list($cardImage, $cardsHTML) = printPlatoonUnitCardHTML($unitCards, $row, $query, $formationCardTitle, $attachmentsInForce, $CardsInList, $currentBoxInFormation, $platoonIndex);
+                    list($cardImage, $cardsHTML) = printPlatoonUnitCardHTML($unitCards, $row, $query, $platoonCardMod, $attachmentsInForce, $CardsInList, $currentBoxInFormation, $platoonIndex);
                     list($configCost, $currentConfig) = configPrintHTML($row3, $platoonIndex, $weaponsTeamsInForce, $attachmentsInForce, $platoonCardMod);
 // ------------------- image print -----------
                     $boxImageHTML = printBoxImageHTML($row, $row3, $weaponsTeamsInForce, $attachmentsInForce, $platoonIndex, $currentFormation, $cardImage, $platoonCardMod);
@@ -1279,7 +1309,7 @@ $cardPlatoonIndex = 0;
                  . "{$platoonsInForce[$platoonIndex]["title"]}
                     </b>
                     <br>
-                        " . ((!is_numeric(strpos($row["platoon"],"CP")))?$row["platoon"]:"") . " <i>({$configCost} points)</i>
+                        " . ((!is_numeric(strpos($row["platoon"],"CP")))?htmlspecialchars($row["platoon"]??"", ENT_QUOTES, 'UTF-8'):"") . " <i>({$configCost} points)</i>
                     <br>
                 </div>
             </div>";
@@ -1306,7 +1336,7 @@ $cardPlatoonIndex = 0;
  // ------- cards ----------
 
  if  (isset($forceCard)) { // ------- cards ----------
-    if (($forceCards->num_rows > 0)) {
+    if ((($forceCards->num_rows??0) > 0)) {
         $temp = $forceCards->num_rows;
         foreach($forceCard as $row){
             foreach ($forceCards as $key5 => $row5) {
@@ -1446,7 +1476,7 @@ $platoonSoftStatsInput = [];
     }
 
     $platoonsInForce = array_merge($platoonsInForce , $attachmentsInForce); // could add $attachmentCardMod but not working i guess
-    $tempArr = array_unique(array_column($platoonsInForce, "title"));
+    $tempArr = array_unique(array_map(function($p) { return $p["title"] ?? json_encode($p["code"] ?? ""); }, $platoonsInForce));
 
     $platoonsInForce = array_intersect_key($platoonsInForce,$tempArr); 
     //$platoonsInForce = array_unique($platoonsInForce, SORT_REGULAR);
@@ -1539,12 +1569,20 @@ foreach ($platoonsInForce as $key => $platoonRow) {
             ((!is_numeric(strpos($platoonSoftStatRow["code"],"CP")))?$platoonSoftStatRow["code"]: $platoonRow["originalPlatoonCode"]??"") . "\n";
 
             echo "</td><td class='statsrow' colspan='5' style='text-align: left;'>
-            <b><span class='left nation'>" . generateTitleImanges($insignia, $cardTitle . (($platoonRow["title"]=="")? $platoonSoftStatRow["title"] : $platoonRow["title"] ) . ($platoonRow["FormationCardTitle"]??""), (isset($platoonRow["nation"]))?$platoonRow["nation"]:((isset($platoonRow["Nation"]))?$platoonRow["Nation"]:(isset($platoonRow["platoonNation"])?$platoonRow["platoonNation"]:$query['ntn']))) ."</span><span>" . ($platoonRow["div_title"]?"<i style='font-size: 0.8em;'>".$platoonRow['div_title']."</i>":"") .$cardTitle .(($platoonRow["title"]=="")? $platoonSoftStatRow["title"] : $platoonRow["title"] )." </span></b><br>
+            <b><span class='left nation'>" . generateTitleImanges($insignia, $cardTitle . (($platoonRow["title"]=="")? $platoonSoftStatRow["title"] : $platoonRow["title"] ) . ($platoonRow["FormationCardTitle"]??""), (isset($platoonRow["nation"]))?$platoonRow["nation"]:((isset($platoonRow["Nation"]))?$platoonRow["Nation"]:(isset($platoonRow["platoonNation"])?$platoonRow["platoonNation"]:$query['ntn']))) ."</span><span>" . (!empty($platoonRow["div_title"])?"<i style='font-size: 0.8em;'>".$platoonRow['div_title']."</i>":"") .$cardTitle .(($platoonRow["title"]=="")? $platoonSoftStatRow["title"] : $platoonRow["title"] )." </span></b><br>
                 ".  $platoonKeyword["Keywords"].$platoonKeyword["keywordCardChange"]."</td>
             <td class='statsrow' rowspan='2'>";
 //------------------ Motivation ------------------------
 
-tyMotivationBox($platoonSoftStatRow["MOTIVATION"],$platoonSoftStatRow["SKILL"],$platoonSoftStatRow["IS_HIT_ON"]);
+$arsenalCardMod = $platoonCardMod[$platoonRow['platoonIndex']??""]??null;
+if (isset($platoonRow["attachment"])) {
+    $arsenalCardMod = $arsenalCardMod["attachment"]??null;
+}
+$arsenalMotivation = $platoonSoftStatRow["MOTIVATION"];
+$arsenalSkill = $platoonSoftStatRow["SKILL"];
+applyAttributeReplacement("motivation", $arsenalCardMod, $arsenalMotivation);
+applyAttributeReplacement("skill", $arsenalCardMod, $arsenalSkill);
+tyMotivationBox($arsenalMotivation,$arsenalSkill,$platoonSoftStatRow["IS_HIT_ON"]);
 
 
             echo "
@@ -1555,7 +1593,8 @@ tyMotivationBox($platoonSoftStatRow["MOTIVATION"],$platoonSoftStatRow["SKILL"],$
 
             echo "<td class='statsrow' rowspan='2'>";
             
-            echo motivationBox($platoonSoftStatRow["IS_HIT_ON"]);
+            $arsenalIsHitOn = $platoonSoftStatRow["IS_HIT_ON"];
+            echo (applyAttributeReplacement("isHitOn", $arsenalCardMod, $arsenalIsHitOn)?"<div class='floatingImg'><img src='img/cardSmall.svg'></div>":"") . motivationBox($arsenalIsHitOn);
 
                 if (isset($platoonCardMod[$platoonRow['platoonIndex']])&&(isset($platoonCardMod[$platoonRow['platoonIndex']]["replaceSave"])&&$platoonCardMod[$platoonRow['platoonIndex']]["replaceSave"] == "save")){
                     $platoonSave["ARMOUR_SAVE"] = "";

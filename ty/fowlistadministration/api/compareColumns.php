@@ -8,7 +8,20 @@ if (!isset($_SESSION['is_logged_in']) || $_SESSION['is_logged_in'] !== true) {
     exit;
 }
 
+$dbName = $_GET['db'] ?? '';
+if (!in_array($dbName, $_SESSION['allowed_databases'] ?? [], true)) {
+    header('Content-Type: text/plain', true, 403);
+    echo "Access denied.";
+    exit;
+}
+
 require "db.php";
+
+if (!$db->select_db($dbName)) {
+    header('Content-Type: text/plain', true, 500);
+    echo "Failed to select database.";
+    exit;
+}
 
 $table  = $_GET['table'] ?? '';
 $column = $_GET['column'] ?? '';
@@ -38,6 +51,20 @@ if (!$meta || empty($meta['parent_table_compare']) || empty($meta['parent_column
 
 $tgtTable = $meta['parent_table_compare'];
 $tgtCol   = $meta['parent_column_compare'];
+
+// Samma regel som i table.php: användare 5 är admin, övriga kräver access = 1
+if (!in_array($_SESSION['user_id'] ?? null, [5])) {
+    $accessStmt = $db->prepare("SELECT 1 FROM admin_tables WHERE table_name = ? AND access = 1");
+    foreach ([$table, $tgtTable] as $accessTable) {
+        $accessStmt->bind_param('s', $accessTable);
+        $accessStmt->execute();
+        if (!$accessStmt->get_result()->fetch_assoc()) {
+            header('Content-Type: text/plain', true, 403);
+            echo "Access denied.";
+            exit;
+        }
+    }
+}
 
 // 2. SAFETY CHECK (White-listing tables and columns against INFORMATION_SCHEMA to prevent SQL Injection)
 $allowed = [];

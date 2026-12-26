@@ -4,16 +4,6 @@ include_once "sqlServerinfo.php";
 
 $query = parseUrlQuery();
 
-// ------- populate post variables from session
-
-if (isset($_SESSION["lastPage"])) {
-    if ($_SESSION["lastPage"]<>$_SERVER['PHP_SELF']) {
-        foreach($_SESSION as $key => $row) {
-            $_POST[$key]=$_SESSION[$key];
-        }
-    }
-}
-
 $insignia = fetchData($conn, $query, "insigniaQuery", "SELECT * FROM insignia ORDER BY autonr");
 $Books = [];
 $BooksQuetry = $conn->query(
@@ -218,6 +208,12 @@ if (isset($query['nOF'])) {
 if (!isset($query['nOFoB'])) {
     $query['nOFoB'] = 0;
 }
+// same limits as the selects in index.php
+$nrOfFormationsInForce = max(0, min(6, (int)$nrOfFormationsInForce));
+$query['nOFoB'] = max(0, min(3, (int)$query['nOFoB']));
+if (isset($query['nOF'])) {
+    $query['nOF'] = $nrOfFormationsInForce;
+}
 
 
 $formationCost= [] ;
@@ -253,7 +249,8 @@ if (isset($query['pd'])&&isset($query["ntn"])&&isset($query['Book'])) {
         $boxesPlatoonsData[$formationNr]["thisNation"] = $query["ntn"]??null;
 
         if ($formationNr>$nrOfFormationsInForce) {
-            $correctBook = TRUE;
+            // $correctBook stays FALSE until the code is found in the chosen book below
+            $boxesPlatoonsData[$formationNr]["thisFormationList"] = [];
             if (isset($query[$currentFormation . "Book"])) {
                 foreach ($Books as $row) if (($row["code"] == $query[$currentFormation . "Book"])){
                     $bookCode = $row["code"]; 
@@ -266,7 +263,7 @@ if (isset($query['pd'])&&isset($query["ntn"])&&isset($query['Book'])) {
             
             $optionsArrayKey=0;
             foreach ($Books as $bookRow) {
-                if ((is_numeric(strpos($bookRow["Allies"],$query['ntn']))||($query['ntn']==$bookRow["Nation"]))&&($query['pd']==$bookRow["period"])&&($bookRow["code"] != $query['Book'])) {
+                if ((is_numeric(strpos($bookRow["Allies"]??"",$query['ntn']))||($query['ntn']==$bookRow["Nation"]))&&($query['pd']==$bookRow["period"])&&($bookRow["code"] != $query['Book'])) {
                     if (isset($query[$currentFormation . "Book"])&&($bookRow["code"] == $query[$currentFormation . "Book"])) {
                         $formationNation[$currentFormation . "Book"] = $bookRow["Nation"];
                         $formationNation[$currentFormation . "BookTitle"] = $bookRow["Book"];
@@ -286,6 +283,7 @@ if (isset($query['pd'])&&isset($query["ntn"])&&isset($query['Book'])) {
                     $optionsArrayKey++;
                 }
             }
+            $boxesPlatoonsData[$formationNr]["books"] = $boxesPlatoonsData[$formationNr]["books"] ?? [];
             $nationArray = array_column($boxesPlatoonsData[$formationNr]["books"], "description");
             array_multisort($nationArray, SORT_DESC, SORT_NUMERIC, $boxesPlatoonsData[$formationNr]["books"]);
 
@@ -460,8 +458,11 @@ if (isset($query['pd'])&&isset($query["ntn"])&&isset($query['Book'])) {
             }
             if (!$platoonIsInThisFormation) {
                 $thisBoxSelectedPlatoon ="";
-                unset($query[$currentBoxInFormation . "c"]);
-                unset($query[$currentBoxInFormation]);
+                foreach (array_keys($query) as $queryKey) {
+                    if (preg_match('/^' . $currentBoxInFormation . '(c|Op\d+|Option\d*|Card\d+|uCd\d+)?$/D', $queryKey)) {
+                        unset($query[$queryKey]);
+                    }
+                }
             }
 
             foreach ($BoxInSection as $platoonInBox) {
@@ -487,6 +488,9 @@ if (isset($query['pd'])&&isset($query["ntn"])&&isset($query['Book'])) {
                     }
                 }
 
+                if (!isset($platoonInBox["image"])) {
+                    $platoonInBox["image"] = $imageDB[$platoonInBox["platoon"]]??null;
+                }
                 if (!isset($platoonInBox["image"])) {
                     $thisimage = $conn->query(
                         "SELECT image
@@ -655,7 +659,7 @@ if (isset($Support_DB)) { //-Support
                 $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr]["boxCost"] =null;
             }
 
-            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]) as $image) {
+            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]??"") as $image) {
                 $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr][$currentPlatoon]["images"][]=$image;
             }
 
@@ -697,7 +701,7 @@ if (isset($Support_DB)) { //-Support
                 $supportBoxesPlatoonsData[$formationNr]["formCost"] += $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr]["boxCost"];
                 $formationCost[$formationNr] += $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr]["boxCost"];
             }
-            $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr][$currentPlatoon]["insignia"] = generateTitleImanges($insignia, $platoonInBox["title"], isset($platoonInBox["nation"])?$platoonInBox["nation"]:(isset($platoonInBox["Nation"])&&$platoonInBox["platoonNation"]<>""?$platoonInBox["platoonNation"]:$boxesPlatoonsData[$formationNr]["thisNation"]));
+            $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr][$currentPlatoon]["insignia"] = generateTitleImanges($insignia, $platoonInBox["title"], isset($platoonInBox["nation"])?$platoonInBox["nation"]:(isset($platoonInBox["Nation"])&&$platoonInBox["platoonNation"]<>""?$platoonInBox["platoonNation"]:$supportBoxesPlatoonsData[$formationNr]["thisNation"]));
         }
     }
 } 
@@ -800,7 +804,7 @@ if (isset($BBSupport_DB)&&query_exists($BBSupport_DB)) {
                 }
             }
 
-            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]) as $image) {
+            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]??"") as $image) {
                 $formSupBoxesPlatoonsData[$unique_type]["boxes"][$currentTeamType][$currentPlatoon]["images"][]=$image;
             }
             
@@ -864,8 +868,8 @@ if (isset($BBSupport_DB)&&query_exists($BBSupport_DB)) {
 
                 $formSupBoxesPlatoonsData[$unique_type]["boxes"][$currentTeamType]["boxCost"] += $formSupBoxesPlatoonsData[$unique_type]["boxes"][$currentTeamType][$currentPlatoon]["platoonCost"];
                 $boxCost[$formationNr][$currentPlatoon] = $formSupBoxesPlatoonsData[$unique_type]["boxes"][$currentTeamType][$currentPlatoon]["platoonCost"];
-                $formSupBoxesPlatoonsData[$unique_type]["formCost"] += $formSupBoxesPlatoonsData[$unique_type]["boxes"][$currentTeamType]["boxCost"];
-                $formationCost[$formationNr] += $formSupBoxesPlatoonsData[$unique_type]["boxes"][$currentTeamType]["boxCost"];
+                $formSupBoxesPlatoonsData[$unique_type]["formCost"] += $formSupBoxesPlatoonsData[$unique_type]["boxes"][$currentTeamType][$currentPlatoon]["platoonCost"];
+                $formationCost[$formationNr] += $formSupBoxesPlatoonsData[$unique_type]["boxes"][$currentTeamType][$currentPlatoon]["platoonCost"];
 
             }
 
@@ -954,7 +958,7 @@ if (isset($cardSupport)&&query_exists($cardSupport)) {
                 $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr]["boxCost"] =null;
             }
             
-            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]) as $image) {
+            foreach (explode("|",$imageDB[$platoonInBox["platoon"]]??"") as $image) {
                 $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr][$currentPlatoon]["images"][]=$image;
             }
 
@@ -992,7 +996,8 @@ if (isset($cardSupport)&&query_exists($cardSupport)) {
                                     AS
                                     unitT
                             ON unitT.platoon = platoonconfig.platoon
-                    WHERE platoonconfig.platoon = '{$currentPlatoon}'");
+                    WHERE platoonconfig.platoon = '{$currentPlatoon}'
+                    ORDER BY platoonconfig.cost DESC");
                 
                 $platoonConfigChanged = configChangedGenerate($platoonInBox, $platoonConfig);
                 $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr][$platoonInBox["platoon"]]["selected"]=true;
@@ -1020,7 +1025,7 @@ if (isset($cardSupport)&&query_exists($cardSupport)) {
                 $formationCost[$formationNr] += $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr]["boxCost"];
 
             }
-            $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr][$currentPlatoon]["insignia"] = generateTitleImanges($insignia, $platoonInBox["title"], isset($platoonInBox["nation"])?$platoonInBox["nation"]:(isset($platoonInBox["Nation"])&&$platoonInBox["platoonNation"]<>""?$platoonInBox["platoonNation"]:$boxesPlatoonsData[$formationNr]["thisNation"]));
+            $supportBoxesPlatoonsData[$formationNr]["boxes"][$currentBoxNr][$currentPlatoon]["insignia"] = generateTitleImanges($insignia, $platoonInBox["title"], isset($platoonInBox["nation"])?$platoonInBox["nation"]:(isset($platoonInBox["Nation"])&&$platoonInBox["platoonNation"]<>""?$platoonInBox["platoonNation"]:$supportBoxesPlatoonsData[$formationNr]["thisNation"]));
             
             if (($repeats>=1)) {
 
@@ -1097,8 +1102,8 @@ if (isset($boxCost)) {
     $linkQuery ="";
     $first = true;
     foreach($query as $key => $row) {
-        if (($key !== 'cost')&&($key !== 'loadedListName')&&(!is_numeric(strpos($key,'title')))&&(!is_numeric(strpos($key,'loaded')))&&(!empty($row))) {
-            $linkQuery .= ($key !== 'lsID') ? (!$first?"&":"") . $key . "=" . $query[$key] : "";
+        if (($key !== 'cost')&&($key !== 'loadedListName')&&(!is_numeric(strpos($key,'title')))&&(!is_numeric(strpos($key,'loaded')))&&(!empty($row))&&(!is_array($row))) {
+            $linkQuery .= ($key !== 'lsID') ? (!$first?"&":"") . rawurlencode($key) . "=" . rawurlencode($row) : "";
             $first = false;
         }
     }

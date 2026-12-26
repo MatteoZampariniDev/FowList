@@ -47,8 +47,8 @@ foreach ($ids as $id) {
 
     if ($original) {
         unset($original['id']);
-        $query1 = $pdo->prepare("INSERT INTO saved_lists (user_id, url, name, cost, saveDate, tournament) VALUES (?, ?, ?, ?, ?,?)");
-        $query1->execute([$_SESSION['user_id'], $original['url'], $original['name'], $original['cost'], date("Y-m-d",time()), $original['tournament']]);
+        $query1 = $pdo->prepare("INSERT INTO saved_lists (user_id, url, urlToList, name, cost, saveDate, tournament) VALUES (?, ?, ?, ?, ?, ?, ?)");
+        $query1->execute([$_SESSION['user_id'], $original['url'], $original['urlToList'], $original['name'], $original['cost'], date("Y-m-d",time()), $original['tournament']]);
         $newId = $pdo->lastInsertId();
 
         if ($newId) {

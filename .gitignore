@@ -1,0 +1,6 @@
+# PHP writes these beside the scripts on the server
+error_log
+connection.log
+
+# Session files of the admin panel (ty/fowlistadministration/api/session_init.php)
+ty/sessions_tmp/sess_*

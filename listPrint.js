@@ -50,14 +50,19 @@ function shrinkImagesForPrint(images) {
 }
 
 window.addEventListener('load', function() {
+    if (!window.jQuery) return; // the Find Team pages load this file without jQuery and have no list to set up
     const qrDiv = document.getElementById("qrcode");
     const url = qrDiv.dataset.url;  // read data-url
-    new QRCode(qrDiv, {
-        correctLevel : QRCode.CorrectLevel.L,
-        text: url,
-        width: 256,
-        height: 256
-    });
+    try {
+        new QRCode(qrDiv, {
+            correctLevel : QRCode.CorrectLevel.L,
+            text: url,
+            width: 256,
+            height: 256
+        });
+    } catch (e) { // CDN script missing or list too long: the rest of the page still works
+        console.warn("QR code failed", e);
+    }
 
   // Collect all icon promises first
   const iconPromises = Array.from(document.querySelectorAll(".icon")).map(async el => {
@@ -166,6 +171,7 @@ window.addEventListener('load', function() {
             
                 // Prevent dragging if the click is on the .Points div
                 $(gridItem).on('pointerdown', function(event) {
+                        if (!dragToggleSwitch.checked) return;
                         if ($(event.target).closest('.Points').length > 0) {
                             draggie.disable(); // Disable drag if target is .Points
                         } else {
@@ -178,17 +184,14 @@ window.addEventListener('load', function() {
 
                     // Store draggie instance
                     draggies.set(gridItem, draggie);
+                        } else {
+                    draggies.get(gridItem).enable(); // switched off before
                         }
                 });
                     } else {
                 $grid.find('.box').each(function(j, gridItem) {
                     const draggie = draggies.get(gridItem);
-                    $(gridItem).on('pointerdown', function(event) {
-                        if (draggie) {
-                        draggie.disable();
-                            draggie.unbindHandles();
-                    }
-                });
+                    if (draggie) draggie.disable();
                 });
 
             }
@@ -247,6 +250,7 @@ function subtractKeywordPoints() {
     // Get the reserves points element
     const reservesPoints = document.getElementById('reservesPoints');
     const totalPoints = document.getElementById('totalPoints');
+    if (!reservesPoints || !totalPoints) return;
     let totalPointsValue = parseInt(totalPoints.textContent);
     
     // Keywords to subtract

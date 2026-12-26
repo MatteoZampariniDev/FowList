@@ -14,7 +14,8 @@ $obOutput = ob_get_clean();
     // Return the result as JSON
     echo json_encode([
 
-        'success' => true,
+        // login.php saves nothing without a login, and updates nothing when no list is chosen
+        'success' => (($userID ?? "") !== "" || !(isset($_POST['save_url']) || isset($_POST['updateSelected']))) && (!isset($_POST['updateSelected']) || isset($_POST['listNameList'])),
         'query' => $linkQuery,
         'listList' => $usersListsList,
         'obOutput' => $obOutput
